@@ -241,7 +241,172 @@ def make_invitation_layers():
     sprite("flowers-right", (10, 1290, 290, 1590), blur=6, flip=True)
 
 
+def make_families_water(preview=None):
+    """families-water.png: where the water on the lotus page may move (white), fading to black
+    around everything that must stay perfectly still: the lettering and gold ornaments, the lotus
+    flowers, lily pads and petals, the peacock feather and the stones. Half resolution."""
+    from PIL import ImageDraw
+    src = Image.open(os.path.join(ASSETS, "families.webp")).convert("RGB")
+    W, H = src.size  # 941 x 1671
+    im = np.asarray(src).astype(np.float32) / 255
+    r, g, b = im[..., 0], im[..., 1], im[..., 2]
+    mx, mn = im.max(2), im.min(2)
+    d = np.maximum(mx - mn, 1e-6)
+    s = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
+    v = mx
+    h = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
+    yy, xx = np.mgrid[0:H, 0:W]
+
+    # lily pads, clover and stems, all along the left (the golden glints on the water are a
+    # similar yellow, so position tells them apart)
+    pads = ((xx < 545) & (yy < 425)) | ((xx < 340) & (yy < 1060))
+    leaves = pads & (h > 44) & (h < 185) & (s > 0.28) & (v > 0.18)
+    feather = (h > 150) & (h < 268) & (s > 0.25)                       # teal, blue, green barbs
+    # lotus flowers and floating petals: solid bright pink shapes (the pink glow around the
+    # golden glints is the same colour, but only in specks)
+    blossom = (h > 320) & (h < 357) & (s > 0.33) & (v > 0.82)
+    lab, n = ndi.label(blossom)
+    sizes = ndi.sum(blossom, lab, range(1, n + 1))
+    blossom = np.isin(lab, np.flatnonzero(sizes >= 80) + 1)
+    blossom = ndi.binary_fill_holes(ndi.binary_closing(blossom, iterations=3))
+    # the lettering and the gold ornaments: warm and bright, line by line down the centre
+    text_box = np.zeros((H, W), bool)
+    for x0, y0, x1, y1 in [(352, 358, 640, 452),      # top lotus ornament
+                           (268, 462, 738, 612),      # Son of / Tony and Pepper
+                           (296, 622, 704, 668),      # divider
+                           (276, 678, 734, 812),      # Daughter of / Thor and Alex
+                           (296, 832, 704, 878),      # divider
+                           (222, 896, 774, 1152),     # We joyfully invite you to / Wedding
+                           (318, 1152, 642, 1248)]:   # bottom lotus ornament
+        text_box[y0:y1, x0:x1] = True
+    gold = text_box & (v > 0.6) & ((h < 62) | (h > 338)) & (s > 0.2)
+
+    # the feather's warm eye and gold quill sit inside the teal: close up its whole shape
+    feather_box = (xx > 190) & (xx < 830) & (yy > 1215) & (yy < 1540)
+    feather = ndi.binary_closing(feather & feather_box, structure=np.ones((3, 3)), iterations=10)
+    feather = ndi.binary_fill_holes(feather)
+    quill = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(quill).line([(420, 1330), (812, 1520)], fill=255, width=12)   # the quill tip
+    feather |= np.asarray(quill) > 0
+
+    # the stones, which are close in colour to the water: marked by hand
+    stones = Image.new("L", (W, H), 0)
+    sd = ImageDraw.Draw(stones)
+    for box in [(-10, 1358, 138, 1462), (-30, 1420, 92, 1535), (96, 1446, 280, 1565),
+                (-20, 1505, 168, 1690), (152, 1552, 365, 1690), (335, 1605, 448, 1690),
+                (435, 1612, 665, 1690), (795, 1578, 960, 1690)]:
+        sd.ellipse(box, fill=255)
+
+    still = (ndi.binary_dilation(leaves | blossom, iterations=2) | gold | feather
+             | (np.asarray(stones) > 0))
+    still = ndi.binary_opening(still, iterations=1) | gold | feather   # drop stray single pixels
+    # moving water fades in over ~14px away from anything still, so nothing still is ever pulled
+    # into the ripples
+    dist = ndi.distance_transform_edt(~still)
+    water = np.clip((dist - 4) / 14, 0, 1)
+    water = water * water * (3 - 2 * water)
+    out = Image.fromarray((water * 255).astype(np.uint8)).resize((W // 2, H // 2), Image.LANCZOS)
+    out = out.filter(ImageFilter.GaussianBlur(1))
+    out.save(os.path.join(ASSETS, "families-water.png"), optimize=True)
+    if preview:  # the mask over the picture: still areas tinted red
+        p = np.asarray(src).astype(np.float32)
+        p[..., 0] = p[..., 0] * water + (1 - water) * 255
+        Image.fromarray(p.astype(np.uint8)).save(preview)
+
+
+def hsv(im):
+    """hue in degrees, saturation and value (0-1) of an RGB float image"""
+    r, g, b = im[..., 0], im[..., 1], im[..., 2]
+    mx, mn = im.max(2), im.min(2)
+    d = np.maximum(mx - mn, 1e-6)
+    s = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
+    h = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
+    return h, s, mx
+
+
+def make_festivities_motion(preview=None):
+    """festivities-motion.png, the moving parts of the festivities page (half resolution):
+      r  the pool: ripples (fading out around the steps, Radha's skirt, the lotus and the swan)
+      g  flowers and leaves swaying in the breeze; brighter = freer to move (the tips of the
+         hanging vines move most, where they hang from or cling to the pillar hardly at all)
+      b  lotus flowers floating on the water, gently bobbing
+    Radha, Krishna, the lettering, the pillar and the steps stay perfectly still."""
+    from PIL import ImageDraw
+    src = Image.open(os.path.join(ASSETS, "festivities.webp")).convert("RGB")
+    W, H = src.size  # 1032 x 1523
+    im = np.asarray(src).astype(np.float32) / 255
+    h, s, v = hsv(im)
+    yy, xx = np.mgrid[0:H, 0:W]
+
+    def box(x0, y0, x1, y1):
+        return (xx >= x0) & (xx < x1) & (yy >= y0) & (yy < y1)
+
+    pink = (h > 295) & (h < 352) & (s > 0.3) & (v > 0.4)
+    leaf = (h > 60) & (h < 165) & (s > 0.28) & (v > 0.12)
+    bloom = pink | leaf
+
+    # --- the lettering: never moved, and nothing moving may come near it
+    text_box = box(185, 60, 780, 815)
+    lettering = text_box & (v > 0.5) & (s < 0.55) & ((h < 70) | (h > 330))
+    lettering = ndi.binary_dilation(lettering, iterations=14)
+
+    # --- flowers and leaves in the breeze, and how freely each part may move
+    vine = bloom & box(600, 30, 1000, 480)              # hanging from the top, along the pillar
+    pillar = bloom & box(850, 470, 1000, 678)           # climbing the pillar
+    ledge = bloom & box(895, 1090, 990, 1212)           # beside Krishna
+    # distance from where the vines hang (the top edge) or cling (the pillar), in pixels
+    from_top = np.clip(yy - 40, 0, None)
+    from_pillar = np.abs(xx - 955.0)
+    reach_vine = np.clip(np.minimum(from_top, np.where(yy > 150, from_pillar, 1e9)) / 210, 0.3, 1)
+    reach_pillar = np.clip(from_pillar / 110, 0.25, 1)
+    sway = np.zeros((H, W), np.float32)
+    for part, reach, grow in ((vine, reach_vine, 22), (pillar, reach_pillar, 18), (ledge, 0.35, 12)):
+        part = ndi.binary_opening(part, iterations=1)
+        # room around each sprig to move into (the plain night sky around it)
+        halo = blur(ndi.binary_dilation(part, iterations=grow).astype(np.float32), 3)
+        sway = np.maximum(sway, halo * reach)
+    sway *= 1 - blur(lettering.astype(np.float32), 4)
+
+    # --- the pool
+    pool = box(190, 1288, 986, 1481)
+    dark = v < 0.24
+    radha = box(0, 0, 525, 1523) & ~dark                 # her skirt spreads over the water
+    swan = np.zeros((H, W), bool)
+    sw = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(sw).ellipse((866, 1172, 992, 1306), fill=255)
+    swan = np.asarray(sw) > 0
+    floating = (pink | leaf) & box(440, 1256, 990, 1481)  # lotus flowers and pads on the water
+    floating = ndi.binary_fill_holes(ndi.binary_closing(floating, iterations=3))
+    lab, n = ndi.label(floating)
+    sizes = ndi.sum(floating, lab, range(1, n + 1))
+    floating = np.isin(lab, np.flatnonzero(sizes >= 40) + 1)
+    still = ~pool | radha | swan | floating
+    still = ndi.binary_opening(still, iterations=1) | ~pool | swan | floating
+    dist = ndi.distance_transform_edt(~still)
+    water = np.clip((dist - 3) / 12, 0, 1)
+    water = water * water * (3 - 2 * water)
+    bob = blur(ndi.binary_dilation(floating, iterations=6).astype(np.float32), 2)
+
+    rgb = np.stack([water, np.clip(sway, 0, 1), bob], 2)
+    out = Image.fromarray((rgb * 255).astype(np.uint8), "RGB").resize((W // 2, H // 2), Image.LANCZOS)
+    out.save(os.path.join(ASSETS, "festivities-motion.png"), optimize=True)
+    if preview:  # water tinted red, swaying flowers green, floating lotus blue
+        p = np.asarray(src).astype(np.float32)
+        for c, m in enumerate((water, np.clip(sway, 0, 1), bob)):
+            p[..., c] = p[..., c] * (1 - 0.7 * m) + 255 * 0.7 * m
+        Image.fromarray(p.astype(np.uint8)).save(preview)
+
+
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["water"]:  # only the lotus page's water map
+        make_families_water(os.environ.get("WATER_PREVIEW"))
+        print("families-water.png", os.path.getsize(os.path.join(ASSETS, "families-water.png")))
+        sys.exit()
+    if sys.argv[1:] == ["festivities"]:  # only the festivities page's motion map
+        make_festivities_motion(os.environ.get("MOTION_PREVIEW"))
+        print("festivities-motion.png", os.path.getsize(os.path.join(ASSETS, "festivities-motion.png")))
+        sys.exit()
     d = make_aux()
     print("clouds", segment_clouds(d))
     make_noise()

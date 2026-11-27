@@ -54,6 +54,11 @@ body {
   opacity: 1;
 }
 
+/* follows the page being read, so it changes a little quicker */
+.stage__backdrop--page {
+  transition-duration: 0.9s;
+}
+
 .stage__backdrop::after {
   content: '';
   position: absolute;
@@ -250,6 +255,49 @@ body {
   animation: pulse 2.4s ease-in-out infinite;
 }
 
+/* "swipe up" on the invitation: a small chevron above the words */
+.hint--next {
+  flex-direction: column;
+  gap: 0.35em;
+  font-size: clamp(15px, 4.6cqw, 20px);
+  letter-spacing: 0.12em;
+}
+
+.hint__chevron {
+  width: 11px;
+  height: 11px;
+  border-top: 1.5px solid currentColor;
+  border-left: 1.5px solid currentColor;
+  rotate: 45deg;
+  filter: drop-shadow(0 0 6px rgba(96, 40, 128, 0.6));
+  animation: nudge 2.4s ease-in-out infinite;
+}
+
+.hint__mouse {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hint__touch {
+    display: none;
+  }
+  .hint__mouse {
+    display: inline;
+  }
+}
+
+@keyframes nudge {
+  0%,
+  100% {
+    translate: 0 3px;
+    opacity: 0.65;
+  }
+  50% {
+    translate: 0 -3px;
+    opacity: 1;
+  }
+}
+
 @keyframes pulse {
   0%,
   100% {
@@ -283,15 +331,78 @@ body {
 
 /* ---------- Invitation ---------- */
 
+/* The invitation pages, one above the other: swipe up to turn to the next. Each page snaps
+   neatly into place. */
 .invite {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  outline: none;
   border-radius: inherit;
   clip-path: inset(0 round var(--radius));
   container-type: size;
   isolation: isolate;
   background: #b46aa9;
+}
+
+.invite::-webkit-scrollbar {
+  display: none;
+}
+
+/* held still while the card arrives */
+.invite[data-ready='false'] {
+  overflow-y: hidden;
+}
+
+.invite__page {
+  /* the artwork's own proportions */
+  --ar: 944 / 1665;
+  position: relative;
+  height: 100cqh;
+  overflow: hidden;
+  isolation: isolate;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.invite__page--families {
+  --ar: 941 / 1671;
+  background: #5b2a63;
+}
+
+/* wider than a phone screen: shown across the full width, its own deep navy night sky
+   filling above and below */
+.invite__page--festivities {
+  --ar: 1032 / 1523;
+  background: #08111f;
+}
+
+/* the same shape as the festivities page, its plum-violet hall filling above and below */
+.invite__page--ceremony {
+  --ar: 1032 / 1523;
+  background: #3a2140;
+}
+
+.invite__page--venue {
+  --ar: 941 / 1672;
+  background: #4a2560;
+}
+
+.invite__depth {
+  position: absolute;
+  inset: 0;
+}
+
+/* the first page dims a touch as it falls behind the next */
+.invite__shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #2b0f3a;
 }
 
 @media (max-width: 600px), (hover: none) and (pointer: coarse) {
@@ -322,9 +433,9 @@ body {
    its edges feathered softly into the extended background */
 .invite__art {
   grid-area: 1 / 1;
-  width: min(100cqw, calc(100cqh * 944 / 1665));
+  width: min(100cqw, calc(100cqh * (var(--ar))));
   height: auto;
-  aspect-ratio: 944 / 1665;
+  aspect-ratio: var(--ar);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2.5%, #000 97.5%, transparent 100%),
     linear-gradient(to right, transparent 0, #000 1.5%, #000 98.5%, transparent 100%);
   -webkit-mask-composite: source-in;
@@ -336,6 +447,11 @@ body {
   pointer-events: none;
 }
 
+/* the moving parts (water, flowers in the breeze), laid exactly over a page's picture */
+.invite__living {
+  transition: opacity 0.6s ease;
+}
+
 .invite__art--soft {
   filter: blur(10px) saturate(1.1);
 }
@@ -343,8 +459,8 @@ body {
 /* a layer sized and placed exactly like the artwork */
 .invite__layer {
   grid-area: 1 / 1;
-  width: min(100cqw, calc(100cqh * 944 / 1665));
-  aspect-ratio: 944 / 1665;
+  width: min(100cqw, calc(100cqh * (var(--ar))));
+  aspect-ratio: var(--ar);
   pointer-events: none;
 }
 
@@ -413,7 +529,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hint__dot {
+  .hint__dot,
+  .hint__chevron {
     animation: none;
   }
 }
