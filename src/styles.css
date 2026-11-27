@@ -1,0 +1,419 @@
+:root {
+  --ink: #fff7fb;
+  --font: 'Cormorant Garamond', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --radius: 46px;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: #3a2463;
+  overflow: hidden;
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- Page ---------- */
+
+.stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.stage__backdrop {
+  position: absolute;
+  inset: -8%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(48px) saturate(1.15);
+  transform: scale(1.08);
+}
+
+.stage__backdrop--invite {
+  opacity: 0;
+  transition: opacity 1.8s ease;
+}
+
+.stage__backdrop--invite[data-on='true'] {
+  opacity: 1;
+}
+
+.stage__backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(70% 70% at 50% 50%, rgba(60, 30, 100, 0.1), rgba(40, 20, 80, 0.55));
+}
+
+/* Desktop: a phone-sized canvas floating over the blurred sky */
+.phone-shell {
+  position: relative;
+  height: min(calc(100dvh - 48px), 900px);
+  aspect-ratio: 390 / 844;
+  border-radius: var(--radius);
+  box-shadow:
+    0 50px 120px -30px rgba(36, 12, 70, 0.75),
+    0 20px 40px -20px rgba(36, 12, 70, 0.5);
+}
+
+/* Phones and touch tablets: the canvas is the whole screen */
+@media (max-width: 600px), (hover: none) and (pointer: coarse) {
+  .phone-shell {
+    width: 100vw;
+    height: 100dvh;
+    aspect-ratio: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .stage__backdrop {
+    display: none;
+  }
+}
+
+/* ---------- Canvas ---------- */
+
+.sky-canvas {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  clip-path: inset(0 round var(--radius));
+  container-type: size;
+  isolation: isolate;
+  background: #c47bb0; /* matches the painting, never visible in practice */
+  cursor: zoom-in;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+@media (max-width: 600px), (hover: none) and (pointer: coarse) {
+  .sky-canvas {
+    clip-path: none;
+  }
+}
+
+.sky-canvas[data-zoomed='true'] {
+  cursor: zoom-out;
+}
+
+.sky-canvas:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: calc(var(--radius) - 6px);
+  box-shadow: inset 0 0 0 2px rgba(255, 247, 251, 0.85);
+  pointer-events: none;
+  z-index: 50;
+}
+
+.sky-canvas img {
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* ---------- Sky ---------- */
+
+/* The painting itself: shown while WebGL starts, and used directly if WebGL is unavailable */
+.sky-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sky-canvas[data-mode='gl'] .sky-poster {
+  visibility: hidden;
+}
+
+.sky-gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---------- UI ---------- */
+
+.ripple {
+  position: absolute;
+  width: 40cqw;
+  aspect-ratio: 1;
+  margin: -20cqw 0 0 -20cqw;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 246, 236, 0.9), rgba(255, 210, 226, 0.35) 45%, transparent 72%);
+  mix-blend-mode: screen;
+}
+
+/* The greeting written across the open sky near the top */
+.greeting {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(env(safe-area-inset-top, 0px) + 11cqh);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 6cqw;
+  text-align: center;
+  pointer-events: none;
+  color: var(--ink);
+  isolation: isolate;
+  text-shadow:
+    0 2px 18px rgba(92, 34, 122, 0.55),
+    0 0 3px rgba(92, 34, 122, 0.3);
+}
+
+/* a faint plum haze behind the words, so they read clearly over the bright clouds */
+.greeting::before {
+  content: '';
+  position: absolute;
+  inset: -4cqh -2cqw;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(96, 40, 132, 0.26), rgba(96, 40, 132, 0.1) 60%, transparent);
+}
+
+.greeting > span {
+  display: block;
+}
+
+.greeting__lead {
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(18px, 5.6cqw, 25px);
+  letter-spacing: 0.06em;
+  margin-bottom: 0.35em;
+}
+
+.greeting__name {
+  font-family: 'Great Vibes', var(--font);
+  font-weight: 400;
+  font-size: clamp(54px, 17.5cqw, 80px);
+  line-height: 1.1;
+  color: #fff8ee;
+}
+
+.greeting__and {
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(17px, 5.2cqw, 23px);
+  letter-spacing: 0.12em;
+  margin: -0.15em 0 -0.05em;
+}
+
+.hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 6cqh);
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65em;
+  white-space: nowrap;
+  pointer-events: none;
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(16px, 5.2cqw, 22px);
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  text-shadow:
+    0 1px 14px rgba(96, 40, 128, 0.6),
+    0 0 2px rgba(96, 40, 128, 0.35);
+}
+
+.hint__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff4e8;
+  box-shadow: 0 0 12px 4px rgba(255, 222, 206, 0.75);
+  animation: pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    transform: scale(0.8);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+}
+
+/* ---------- The journey's mist ---------- */
+
+/* Matches the white → pink → lavender whiteout at the end of the flight (skyShader.js),
+   so the hand-over from the sky to the invitation is seamless. */
+.portal-mist {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    #fff8fa 0,
+    #fff8fa 5cqh,
+    #fdeaf1 27cqh,
+    #f5d8eb 50cqh,
+    #edd4ed 60cqh,
+    #e1cdf2 85cqh
+  );
+}
+
+/* ---------- Invitation ---------- */
+
+.invite {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  clip-path: inset(0 round var(--radius));
+  container-type: size;
+  isolation: isolate;
+  background: #b46aa9;
+}
+
+@media (max-width: 600px), (hover: none) and (pointer: coarse) {
+  .invite {
+    clip-path: none;
+  }
+}
+
+/* the artwork, softly extended to fill screens of any shape */
+.invite__fill {
+  position: absolute;
+  inset: -6%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(26px) saturate(1.08);
+  transform: scale(1.06);
+}
+
+.invite__frame {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transform-origin: 50% 55%;
+}
+
+/* the whole artwork, never cropped: as large as the screen allows at its own proportions,
+   its edges feathered softly into the extended background */
+.invite__art {
+  grid-area: 1 / 1;
+  width: min(100cqw, calc(100cqh * 944 / 1665));
+  height: auto;
+  aspect-ratio: 944 / 1665;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 2.5%, #000 97.5%, transparent 100%),
+    linear-gradient(to right, transparent 0, #000 1.5%, #000 98.5%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 2.5%, #000 97.5%, transparent 100%),
+    linear-gradient(to right, transparent 0, #000 1.5%, #000 98.5%, transparent 100%);
+  mask-composite: intersect;
+  -webkit-user-drag: none;
+  user-select: none;
+  pointer-events: none;
+}
+
+.invite__art--soft {
+  filter: blur(10px) saturate(1.1);
+}
+
+/* a layer sized and placed exactly like the artwork */
+.invite__layer {
+  grid-area: 1 / 1;
+  width: min(100cqw, calc(100cqh * 944 / 1665));
+  aspect-ratio: 944 / 1665;
+  pointer-events: none;
+}
+
+/* faint golden rays from the upper right, falling through the flowers towards the couple.
+   They fade with distance and are held back around the typography so it stays crisp. */
+.invite__rays {
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(55% 34% at 100% 0%, rgba(255, 214, 150, 0.36), rgba(255, 205, 150, 0) 72%),
+    conic-gradient(
+      from 180deg at 103% -3%,
+      rgba(255, 222, 160, 0) 0deg,
+      rgba(255, 222, 160, 0) 4deg,
+      rgba(255, 224, 164, 0.46) 8deg,
+      rgba(255, 222, 160, 0) 12deg,
+      rgba(255, 214, 150, 0) 15deg,
+      rgba(255, 216, 152, 0.38) 19deg,
+      rgba(255, 214, 150, 0) 24deg,
+      rgba(255, 228, 172, 0) 28deg,
+      rgba(255, 230, 176, 0.3) 31deg,
+      rgba(255, 228, 172, 0) 35deg,
+      rgba(255, 214, 150, 0) 40deg,
+      rgba(255, 214, 150, 0.22) 45deg,
+      rgba(255, 214, 150, 0) 51deg,
+      rgba(255, 214, 150, 0) 90deg
+    );
+  -webkit-mask-image: radial-gradient(140% 110% at 100% 0%, #000 0%, rgba(0, 0, 0, 0.75) 45%, transparent 95%),
+    radial-gradient(38% 19% at 48% 33%, transparent 35%, #000 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: radial-gradient(140% 110% at 100% 0%, #000 0%, rgba(0, 0, 0, 0.75) 45%, transparent 95%),
+    radial-gradient(38% 19% at 48% 33%, transparent 35%, #000 100%);
+  mask-composite: intersect;
+}
+
+/* out-of-focus flowers close to us, tucked into the bottom corners */
+.invite__foreground {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+}
+
+.invite__near {
+  position: absolute;
+  bottom: -3cqh;
+  height: auto;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.invite__near--left {
+  left: -8cqw;
+  width: 60cqw;
+}
+
+.invite__near--right {
+  right: -8cqw;
+  width: 56cqw;
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(80% 60% at 50% 45%, #fff4f1, #f7cfe0 60%, #d9a6d6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint__dot {
+    animation: none;
+  }
+}
