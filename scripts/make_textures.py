@@ -333,7 +333,7 @@ def make_festivities_motion(preview=None):
     Radha, Krishna, the lettering, the pillar and the steps stay perfectly still."""
     from PIL import ImageDraw
     src = Image.open(os.path.join(ASSETS, "festivities.webp")).convert("RGB")
-    W, H = src.size  # 1032 x 1523
+    W, H = src.size  # 1027 x 1531 (the purple night version)
     im = np.asarray(src).astype(np.float32) / 255
     h, s, v = hsv(im)
     yy, xx = np.mgrid[0:H, 0:W]
@@ -341,23 +341,28 @@ def make_festivities_motion(preview=None):
     def box(x0, y0, x1, y1):
         return (xx >= x0) & (xx < x1) & (yy >= y0) & (yy < y1)
 
+    def shape(points):
+        m = Image.new("L", (W, H), 0)
+        ImageDraw.Draw(m).polygon(points, fill=255)
+        return np.asarray(m) > 0
+
     pink = (h > 295) & (h < 352) & (s > 0.3) & (v > 0.4)
     leaf = (h > 60) & (h < 165) & (s > 0.28) & (v > 0.12)
     bloom = pink | leaf
 
     # --- the lettering: never moved, and nothing moving may come near it
-    text_box = box(185, 60, 780, 815)
+    text_box = box(200, 50, 815, 835)
     lettering = text_box & (v > 0.5) & (s < 0.55) & ((h < 70) | (h > 330))
     lettering = ndi.binary_dilation(lettering, iterations=14)
 
     # --- flowers and leaves in the breeze, and how freely each part may move
-    vine = bloom & box(600, 30, 1000, 480)              # hanging from the top, along the pillar
-    pillar = bloom & box(850, 470, 1000, 678)           # climbing the pillar
-    ledge = bloom & box(895, 1090, 990, 1212)           # beside Krishna
+    vine = bloom & box(630, 0, 1027, 475)               # hanging from the top, along the pillar
+    pillar = bloom & box(850, 475, 1027, 672)           # climbing the pillar
+    ledge = bloom & box(935, 1090, 1027, 1215)          # beside Krishna
     # distance from where the vines hang (the top edge) or cling (the pillar), in pixels
-    from_top = np.clip(yy - 40, 0, None)
-    from_pillar = np.abs(xx - 955.0)
-    reach_vine = np.clip(np.minimum(from_top, np.where(yy > 150, from_pillar, 1e9)) / 210, 0.3, 1)
+    from_top = yy.astype(np.float32)
+    from_pillar = np.abs(xx - 985.0)
+    reach_vine = np.clip(np.minimum(from_top, np.where(yy > 140, from_pillar, 1e9)) / 230, 0.3, 1)
     reach_pillar = np.clip(from_pillar / 110, 0.25, 1)
     sway = np.zeros((H, W), np.float32)
     for part, reach, grow in ((vine, reach_vine, 22), (pillar, reach_pillar, 18), (ledge, 0.35, 12)):
@@ -366,16 +371,36 @@ def make_festivities_motion(preview=None):
         halo = blur(ndi.binary_dilation(part, iterations=grow).astype(np.float32), 3)
         sway = np.maximum(sway, halo * reach)
     sway *= 1 - blur(lettering.astype(np.float32), 4)
+    # the pillar's stone stays rigid: the flowers move over it, but it never bends
+    stone = box(870, 120, W, 1110) & (s < 0.32) & (v > 0.28) & ~bloom
+    stone = ndi.binary_opening(stone, iterations=2)
+    sway *= 1 - blur(ndi.binary_dilation(stone, iterations=2).astype(np.float32), 2)
 
-    # --- the pool
-    pool = box(190, 1288, 986, 1481)
-    dark = v < 0.24
-    radha = box(0, 0, 525, 1523) & ~dark                 # her skirt spreads over the water
-    swan = np.zeros((H, W), bool)
+    # --- the pool: below the steps, from Radha's skirt to the right edge and down to the bottom
+    # (the upper step ends at y≈1282, the lower step at y≈1332, Krishna's dupatta at y≈1338)
+    pool = box(190, 1284, 580, H) | box(580, 1334, 835, H) | box(835, 1341, W, H)
+    # her skirt spreads over the water: brighter (or, in its magenta folds, more saturated)
+    # than the purple water, inside a rough outline of where she sits
+    radha_area = shape([(0, 1040), (340, 1040), (430, 1200), (520, 1330), (562, 1385), (552, 1408),
+                        (495, 1420), (488, 1462), (420, 1470), (300, 1482), (190, 1492), (0, 1492)])
+    radha = radha_area & ((v > 0.46) | (s > 0.74) | (s < 0.36))
+    radha = ndi.binary_fill_holes(ndi.binary_closing(radha, iterations=4))
     sw = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(sw).ellipse((866, 1172, 992, 1306), fill=255)
+    ImageDraw.Draw(sw).ellipse((924, 1236, 1040, 1378), fill=255)
     swan = np.asarray(sw) > 0
-    floating = (pink | leaf) & box(440, 1256, 990, 1481)  # lotus flowers and pads on the water
+    # lotus flowers and pads on the water (their pink reflections are water). The pale lotus by
+    # the steps are the stone's own colour, so they are outlined by hand; the big ones in the
+    # bottom corner stand out by colour.
+    shapes = Image.new("L", (W, H), 0)
+    sd = ImageDraw.Draw(shapes)
+    for e in [(497, 1274, 556, 1306), (468, 1299, 585, 1316),      # lotus by the upper step
+              (568, 1315, 652, 1360), (528, 1350, 688, 1376),      # lotus on the big pad
+              (786, 1323, 821, 1344), (783, 1469, 834, 1500)]:     # two small ones
+        sd.ellipse(e, fill=255)
+    lotus_pink = (h > 300) & (h < 355) & (s > 0.4) & (v > 0.5)
+    pad = (h > 30) & (h < 165) & (s > 0.25) & (v > 0.25)
+    corner = (lotus_pink | pad) & box(822, 1395, W, H)
+    floating = (np.asarray(shapes) > 0) | corner
     floating = ndi.binary_fill_holes(ndi.binary_closing(floating, iterations=3))
     lab, n = ndi.label(floating)
     sizes = ndi.sum(floating, lab, range(1, n + 1))

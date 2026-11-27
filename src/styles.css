@@ -374,11 +374,11 @@ body {
   background: #5b2a63;
 }
 
-/* wider than a phone screen: shown across the full width, its own deep navy night sky
+/* wider than a phone screen: shown across the full width, its own purple night sky
    filling above and below */
 .invite__page--festivities {
-  --ar: 1032 / 1523;
-  background: #08111f;
+  --ar: 1027 / 1531;
+  background: #1a0f2e;
 }
 
 /* the same shape as the festivities page, its plum-violet hall filling above and below */
