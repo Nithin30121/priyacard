@@ -333,37 +333,30 @@ def make_festivities_motion(preview=None):
     Radha, Krishna, the lettering, the pillar and the steps stay perfectly still."""
     from PIL import ImageDraw
     src = Image.open(os.path.join(ASSETS, "festivities.webp")).convert("RGB")
-    W, H = src.size  # 1366 x 2000
+    W, H = src.size  # 1125 x 2000 (phone-shaped)
     im = np.asarray(src).astype(np.float32) / 255
     h, s, v = hsv(im)
     yy, xx = np.mgrid[0:H, 0:W]
+    # positions below are measured on this picture; distances were tuned on a smaller version
+    # of the artwork and are scaled by K to suit this one
+    K = 1.18
 
-    # The hand-placed positions below were measured on the 1027 x 1531 version of this artwork.
-    # This version is the same picture 1.333x wider and 1.319x taller, 4 pixels higher (fitted
-    # by matching the two), so each position is converted, and each distance scaled, to suit.
-    SX, SY, TY = 1.3330, 1.3192, -4.3
-    K = (SX + SY) / 2
-
-    def at(x, y):
-        return x * SX, y * SY + TY
-
-    def px(n):  # a distance of n pixels in the measured version
+    def px(n):
         return max(1, int(round(n * K)))
 
     def box(x0, y0, x1, y1):
-        (x0, y0), (x1, y1) = at(x0, y0), at(x1, y1)
         return (xx >= x0) & (xx < x1) & (yy >= y0) & (yy < y1)
 
     def shape(points):
         m = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(m).polygon([at(x, y) for x, y in points], fill=255)
+        ImageDraw.Draw(m).polygon(points, fill=255)
         return np.asarray(m) > 0
 
     def ovals(boxes):
         m = Image.new("L", (W, H), 0)
         d = ImageDraw.Draw(m)
-        for x0, y0, x1, y1 in boxes:
-            d.ellipse((*at(x0, y0), *at(x1, y1)), fill=255)
+        for b in boxes:
+            d.ellipse(b, fill=255)
         return np.asarray(m) > 0
 
     pink = (h > 295) & (h < 352) & (s > 0.3) & (v > 0.4)
@@ -371,18 +364,18 @@ def make_festivities_motion(preview=None):
     bloom = pink | leaf
 
     # --- the lettering: never moved, and nothing moving may come near it
-    text_box = box(200, 50, 815, 835)
+    text_box = box(100, 60, 900, 1095)
     lettering = text_box & (v > 0.5) & (s < 0.55) & ((h < 70) | (h > 330))
     lettering = ndi.binary_dilation(lettering, iterations=px(14))
 
     # --- flowers and leaves in the breeze, and how freely each part may move
-    vine = bloom & box(630, 0, 1027, 475)               # hanging from the top, along the pillar
-    pillar = bloom & box(850, 475, 1027, 672)           # climbing the pillar
-    ledge = bloom & box(935, 1090, 1027, 1215)          # beside Krishna
+    vine = bloom & box(660, 0, W, 600)                  # hanging from the top, along the pillar
+    pillar = bloom & box(960, 600, W, 975)              # climbing the pillar
+    ledge = bloom & box(1030, 1490, W, 1630)            # beside Krishna
     # distance from where the vines hang (the top edge) or cling (the pillar), in pixels
     from_top = yy.astype(np.float32)
-    from_pillar = np.abs(xx - at(985, 0)[0])
-    reach_vine = np.clip(np.minimum(from_top, np.where(yy > at(0, 140)[1], from_pillar, 1e9)) / (230 * K), 0.3, 1)
+    from_pillar = np.abs(xx - 1095.0)
+    reach_vine = np.clip(np.minimum(from_top, np.where(yy > 190, from_pillar, 1e9)) / (230 * K), 0.3, 1)
     reach_pillar = np.clip(from_pillar / (110 * K), 0.25, 1)
     sway = np.zeros((H, W), np.float32)
     for part, reach, grow in ((vine, reach_vine, 22), (pillar, reach_pillar, 18), (ledge, 0.35, 12)):
@@ -392,29 +385,29 @@ def make_festivities_motion(preview=None):
         sway = np.maximum(sway, halo * reach)
     sway *= 1 - blur(lettering.astype(np.float32), 4 * K)
     # the pillar's stone stays rigid: the flowers move over it, but it never bends
-    stone = box(870, 120, 1027, 1110) & (s < 0.32) & (v > 0.28) & ~bloom
+    stone = box(960, 140, W, 1450) & (s < 0.32) & (v > 0.28) & ~bloom
     stone = ndi.binary_opening(stone, iterations=2)
     sway *= 1 - blur(ndi.binary_dilation(stone, iterations=px(2)).astype(np.float32), 2 * K)
 
     # --- the pool: below the steps, from Radha's skirt to the right edge and down to the bottom
-    # (the upper step ends at y≈1282, the lower step at y≈1332, Krishna's dupatta at y≈1338)
-    pool = box(190, 1284, 580, 1600) | box(580, 1334, 835, 1600) | box(835, 1341, 1100, 1600)
+    # (the upper step ends at y≈1698, the lower step at y≈1765, Krishna's dupatta at y≈1770)
+    pool = box(250, 1700, 613, H) | box(613, 1767, 905, H) | box(905, 1772, W, H)
     # her skirt spreads over the water: brighter (or, in its magenta folds, more saturated)
     # than the purple water, inside a rough outline of where she sits
-    radha_area = shape([(0, 1040), (340, 1040), (430, 1200), (520, 1330), (562, 1385), (552, 1408),
-                        (495, 1420), (488, 1462), (420, 1470), (300, 1482), (190, 1492), (0, 1492)])
+    radha_area = shape([(0, 1240), (330, 1240), (420, 1500), (500, 1700), (560, 1790), (588, 1835),
+                        (578, 1860), (512, 1872), (507, 1917), (440, 1927), (330, 1937), (250, 1947), (0, 1947)])
     radha = radha_area & ((v > 0.46) | (s > 0.74) | (s < 0.36))
     radha = ndi.binary_fill_holes(ndi.binary_closing(radha, iterations=px(4)))
-    swan = ovals([(924, 1236, 1040, 1378)])
+    swan = ovals([(995, 1655, 1135, 1815)])
     # lotus flowers and pads on the water (their pink reflections are water). The pale lotus by
     # the steps are the stone's own colour, so they are outlined by hand; the big ones in the
     # bottom corner stand out by colour.
-    shapes = ovals([(497, 1274, 556, 1306), (468, 1299, 585, 1316),      # lotus by the upper step
-                    (568, 1315, 652, 1360), (528, 1350, 688, 1376),      # lotus on the big pad
-                    (786, 1323, 821, 1344), (783, 1469, 834, 1500)])     # two small ones
+    shapes = ovals([(527, 1702, 588, 1742), (494, 1732, 616, 1751),      # lotus by the upper step
+                    (601, 1748, 692, 1805), (560, 1790, 733, 1817),      # lotus on the big pad
+                    (848, 1755, 883, 1778), (844, 1931, 900, 1967)])     # two small ones
     lotus_pink = (h > 300) & (h < 355) & (s > 0.4) & (v > 0.5)
     pad = (h > 30) & (h < 165) & (s > 0.25) & (v > 0.25)
-    corner = (lotus_pink | pad) & box(822, 1395, 1100, 1600)
+    corner = (lotus_pink | pad) & box(890, 1840, W, H)
     floating = shapes | corner
     floating = ndi.binary_fill_holes(ndi.binary_closing(floating, iterations=px(3)))
     lab, n = ndi.label(floating)
