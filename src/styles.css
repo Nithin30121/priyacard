@@ -374,29 +374,17 @@ body {
   background: #5b2a63;
 }
 
-/* the festivities picture extended with more night sky above and more pool below
-   (festivities-tall.webp), taller than any phone screen */
+/* wider than a phone screen: shown across the full width, its own purple night sky
+   filling above and below */
 .invite__page--festivities {
-  --ar: 1027 / 2335;
-  background: #120a20;
+  --ar: 1366 / 2000;
+  background: #1a0f2e;
 }
 
-/* A page whose picture is taller than any screen fills it edge to edge: always the full
-   width, centred, with only the extension above and below trimmed to fit. */
-.invite__page--cover .invite__art,
-.invite__page--cover .invite__layer {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  translate: -50% -50%;
-  width: max(100cqw, calc(100cqh * (var(--ar))));
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-
-/* the same shape as the festivities page, its plum-violet hall filling above and below */
+/* a little wider than a phone screen: shown across the full width, its plum-violet hall
+   filling above and below */
 .invite__page--ceremony {
-  --ar: 1032 / 1523;
+  --ar: 1366 / 2000;
   background: #3a2140;
 }
 

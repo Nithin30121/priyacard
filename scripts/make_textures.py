@@ -333,17 +333,37 @@ def make_festivities_motion(preview=None):
     Radha, Krishna, the lettering, the pillar and the steps stay perfectly still."""
     from PIL import ImageDraw
     src = Image.open(os.path.join(ASSETS, "festivities.webp")).convert("RGB")
-    W, H = src.size  # 1027 x 1531 (the purple night version)
+    W, H = src.size  # 1366 x 2000
     im = np.asarray(src).astype(np.float32) / 255
     h, s, v = hsv(im)
     yy, xx = np.mgrid[0:H, 0:W]
 
+    # The hand-placed positions below were measured on the 1027 x 1531 version of this artwork.
+    # This version is the same picture 1.333x wider and 1.319x taller, 4 pixels higher (fitted
+    # by matching the two), so each position is converted, and each distance scaled, to suit.
+    SX, SY, TY = 1.3330, 1.3192, -4.3
+    K = (SX + SY) / 2
+
+    def at(x, y):
+        return x * SX, y * SY + TY
+
+    def px(n):  # a distance of n pixels in the measured version
+        return max(1, int(round(n * K)))
+
     def box(x0, y0, x1, y1):
+        (x0, y0), (x1, y1) = at(x0, y0), at(x1, y1)
         return (xx >= x0) & (xx < x1) & (yy >= y0) & (yy < y1)
 
     def shape(points):
         m = Image.new("L", (W, H), 0)
-        ImageDraw.Draw(m).polygon(points, fill=255)
+        ImageDraw.Draw(m).polygon([at(x, y) for x, y in points], fill=255)
+        return np.asarray(m) > 0
+
+    def ovals(boxes):
+        m = Image.new("L", (W, H), 0)
+        d = ImageDraw.Draw(m)
+        for x0, y0, x1, y1 in boxes:
+            d.ellipse((*at(x0, y0), *at(x1, y1)), fill=255)
         return np.asarray(m) > 0
 
     pink = (h > 295) & (h < 352) & (s > 0.3) & (v > 0.4)
@@ -353,7 +373,7 @@ def make_festivities_motion(preview=None):
     # --- the lettering: never moved, and nothing moving may come near it
     text_box = box(200, 50, 815, 835)
     lettering = text_box & (v > 0.5) & (s < 0.55) & ((h < 70) | (h > 330))
-    lettering = ndi.binary_dilation(lettering, iterations=14)
+    lettering = ndi.binary_dilation(lettering, iterations=px(14))
 
     # --- flowers and leaves in the breeze, and how freely each part may move
     vine = bloom & box(630, 0, 1027, 475)               # hanging from the top, along the pillar
@@ -361,56 +381,51 @@ def make_festivities_motion(preview=None):
     ledge = bloom & box(935, 1090, 1027, 1215)          # beside Krishna
     # distance from where the vines hang (the top edge) or cling (the pillar), in pixels
     from_top = yy.astype(np.float32)
-    from_pillar = np.abs(xx - 985.0)
-    reach_vine = np.clip(np.minimum(from_top, np.where(yy > 140, from_pillar, 1e9)) / 230, 0.3, 1)
-    reach_pillar = np.clip(from_pillar / 110, 0.25, 1)
+    from_pillar = np.abs(xx - at(985, 0)[0])
+    reach_vine = np.clip(np.minimum(from_top, np.where(yy > at(0, 140)[1], from_pillar, 1e9)) / (230 * K), 0.3, 1)
+    reach_pillar = np.clip(from_pillar / (110 * K), 0.25, 1)
     sway = np.zeros((H, W), np.float32)
     for part, reach, grow in ((vine, reach_vine, 22), (pillar, reach_pillar, 18), (ledge, 0.35, 12)):
         part = ndi.binary_opening(part, iterations=1)
         # room around each sprig to move into (the plain night sky around it)
-        halo = blur(ndi.binary_dilation(part, iterations=grow).astype(np.float32), 3)
+        halo = blur(ndi.binary_dilation(part, iterations=px(grow)).astype(np.float32), 3 * K)
         sway = np.maximum(sway, halo * reach)
-    sway *= 1 - blur(lettering.astype(np.float32), 4)
+    sway *= 1 - blur(lettering.astype(np.float32), 4 * K)
     # the pillar's stone stays rigid: the flowers move over it, but it never bends
-    stone = box(870, 120, W, 1110) & (s < 0.32) & (v > 0.28) & ~bloom
+    stone = box(870, 120, 1027, 1110) & (s < 0.32) & (v > 0.28) & ~bloom
     stone = ndi.binary_opening(stone, iterations=2)
-    sway *= 1 - blur(ndi.binary_dilation(stone, iterations=2).astype(np.float32), 2)
+    sway *= 1 - blur(ndi.binary_dilation(stone, iterations=px(2)).astype(np.float32), 2 * K)
 
     # --- the pool: below the steps, from Radha's skirt to the right edge and down to the bottom
     # (the upper step ends at y≈1282, the lower step at y≈1332, Krishna's dupatta at y≈1338)
-    pool = box(190, 1284, 580, H) | box(580, 1334, 835, H) | box(835, 1341, W, H)
+    pool = box(190, 1284, 580, 1600) | box(580, 1334, 835, 1600) | box(835, 1341, 1100, 1600)
     # her skirt spreads over the water: brighter (or, in its magenta folds, more saturated)
     # than the purple water, inside a rough outline of where she sits
     radha_area = shape([(0, 1040), (340, 1040), (430, 1200), (520, 1330), (562, 1385), (552, 1408),
                         (495, 1420), (488, 1462), (420, 1470), (300, 1482), (190, 1492), (0, 1492)])
     radha = radha_area & ((v > 0.46) | (s > 0.74) | (s < 0.36))
-    radha = ndi.binary_fill_holes(ndi.binary_closing(radha, iterations=4))
-    sw = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(sw).ellipse((924, 1236, 1040, 1378), fill=255)
-    swan = np.asarray(sw) > 0
+    radha = ndi.binary_fill_holes(ndi.binary_closing(radha, iterations=px(4)))
+    swan = ovals([(924, 1236, 1040, 1378)])
     # lotus flowers and pads on the water (their pink reflections are water). The pale lotus by
     # the steps are the stone's own colour, so they are outlined by hand; the big ones in the
     # bottom corner stand out by colour.
-    shapes = Image.new("L", (W, H), 0)
-    sd = ImageDraw.Draw(shapes)
-    for e in [(497, 1274, 556, 1306), (468, 1299, 585, 1316),      # lotus by the upper step
-              (568, 1315, 652, 1360), (528, 1350, 688, 1376),      # lotus on the big pad
-              (786, 1323, 821, 1344), (783, 1469, 834, 1500)]:     # two small ones
-        sd.ellipse(e, fill=255)
+    shapes = ovals([(497, 1274, 556, 1306), (468, 1299, 585, 1316),      # lotus by the upper step
+                    (568, 1315, 652, 1360), (528, 1350, 688, 1376),      # lotus on the big pad
+                    (786, 1323, 821, 1344), (783, 1469, 834, 1500)])     # two small ones
     lotus_pink = (h > 300) & (h < 355) & (s > 0.4) & (v > 0.5)
     pad = (h > 30) & (h < 165) & (s > 0.25) & (v > 0.25)
-    corner = (lotus_pink | pad) & box(822, 1395, W, H)
-    floating = (np.asarray(shapes) > 0) | corner
-    floating = ndi.binary_fill_holes(ndi.binary_closing(floating, iterations=3))
+    corner = (lotus_pink | pad) & box(822, 1395, 1100, 1600)
+    floating = shapes | corner
+    floating = ndi.binary_fill_holes(ndi.binary_closing(floating, iterations=px(3)))
     lab, n = ndi.label(floating)
     sizes = ndi.sum(floating, lab, range(1, n + 1))
-    floating = np.isin(lab, np.flatnonzero(sizes >= 40) + 1)
+    floating = np.isin(lab, np.flatnonzero(sizes >= 40 * K * K) + 1)
     still = ~pool | radha | swan | floating
     still = ndi.binary_opening(still, iterations=1) | ~pool | swan | floating
-    dist = ndi.distance_transform_edt(~still)
+    dist = ndi.distance_transform_edt(~still) / K
     water = np.clip((dist - 3) / 12, 0, 1)
     water = water * water * (3 - 2 * water)
-    bob = blur(ndi.binary_dilation(floating, iterations=6).astype(np.float32), 2)
+    bob = blur(ndi.binary_dilation(floating, iterations=px(6)).astype(np.float32), 2 * K)
 
     rgb = np.stack([water, np.clip(sway, 0, 1), bob], 2)
     out = Image.fromarray((rgb * 255).astype(np.uint8), "RGB").resize((W // 2, H // 2), Image.LANCZOS)
@@ -422,109 +437,8 @@ def make_festivities_motion(preview=None):
         Image.fromarray(p.astype(np.uint8)).save(preview)
 
 
-def smoothstep(e0, e1, x):
-    t = np.clip((x - e0) / np.maximum(e1 - e0, 1e-6), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
-def make_festivities_tall(ratio=0.44, preview=None):
-    """festivities-tall.webp: the festivities picture extended upwards and downwards so it is
-    taller than any phone screen and can fill one edge to edge (each screen then trims some of
-    the extension, never the picture itself). The original pixels are kept exactly as they are;
-    above them the night sky continues, with stars like its own and the hanging flowers fading
-    into the dark; below, the pool continues, darkening, its ripples and reflections fading out.
-    Also writes festivities-tall-motion.png: festivities-motion.png extended to match, so the
-    flowers and the water near each seam move on into the extension."""
-    from scipy.ndimage import gaussian_filter, gaussian_filter1d
-    src = np.asarray(Image.open(os.path.join(ASSETS, "festivities.webp")).convert("RGB")).astype(np.float32)
-    H, W, _ = src.shape  # 1027 x 1531
-    extra = int(round(W / ratio)) - H
-    T = (extra // 2) // 2 * 2          # rows added above (even, to line up with the half-size map)
-    B = (extra - T + 1) // 2 * 2       # rows added below
-    xx = np.arange(W)[None, :]
-    rng = np.random.default_rng(7)
-
-    def extend(rows, edge_rows, floor, base_reach, mirror_depth, mirror_reach, tone):
-        """`rows` new rows continuing from the edge (row 0 of `edge_rows` touches the seam).
-        Close to the seam the edge's own detail is reflected (so the join is invisible), fading
-        into an even `tone` (the open sky, the open water) that deepens to `floor`."""
-        k = np.arange(1, rows + 1, dtype=np.float32)[:, None]                 # distance from seam
-        base = floor + (tone - floor) * np.exp(-k / base_reach)[..., None] + 0 * xx[..., None]
-        idx = np.minimum(k.astype(int) - 1, len(edge_rows) - 1)[:, 0]
-        mirror = edge_rows[idx]                                                # reflected detail
-        mirror = floor + (mirror - floor) * np.exp(-k / mirror_reach)[..., None]
-        w = 1 - smoothstep(0.35 * mirror_depth, mirror_depth, k)              # (rows, W)
-        return w[..., None] * mirror + (1 - w[..., None]) * base, w
-
-    # --- above: night sky, the flowers in the top right fading into it
-    top_depth = 34 + 96 * smoothstep(560, 660, xx.astype(np.float32))       # sky 34 rows, flowers 130
-    sky_tone = src[0:24, 0:560].reshape(-1, 3).mean(0)          # the open sky along the top edge
-    top, top_w = extend(T, src, np.array([12, 8, 22], np.float32), 300, top_depth, 70, sky_tone)
-    # stars, as many and as bright as in the picture's own sky
-    yy_s, xx_s = rng.uniform(0, T, 70), rng.uniform(0, W, 70)
-    glow = np.zeros((T, W), np.float32)
-    for y, x, b, r in zip(yy_s, xx_s, rng.uniform(70, 190, 70), rng.uniform(0.55, 1.0, 70)):
-        y0, y1, x0, x1 = int(max(y - 4, 0)), int(min(y + 5, T)), int(max(x - 4, 0)), int(min(x + 5, W))
-        gy, gx = np.mgrid[y0:y1, x0:x1]
-        glow[y0:y1, x0:x1] += b * np.exp(-((gy - y) ** 2 + (gx - x) ** 2) / (2 * r * r))
-    top += glow[..., None] * np.array([0.92, 0.88, 1.0], np.float32) * (1 - top_w[..., None])
-    top = top[::-1]
-
-    # --- below: the pool continues, darker, its ripples and the moon's reflection fading out
-    bottom_rows = src[::-1]
-    water_tone = src[H - 24:H, 300:820].reshape(-1, 3).mean(0)   # the open water along the bottom
-    bottom, bot_w = extend(B, bottom_rows, np.array([14, 8, 26], np.float32), 220,
-                           np.full((1, W), 70.0, np.float32), 110, water_tone)
-    kb = np.arange(B, dtype=np.float32)[:, None]
-    # gentle ripple lines across the water, like the picture's own, fading with distance
-    wobble = gaussian_filter(rng.standard_normal((B, W)).astype(np.float32), (14, 60)) * 40
-    lines = smoothstep(0.78, 1.0, 0.5 + 0.5 * np.sin(2 * np.pi * (kb / 12.0 + wobble)))
-    bottom *= (1 + 0.16 * lines * np.exp(-kb / 260) * (1 - bot_w))[..., None]
-    # the moon's reflection carries on downwards: soft dashes, spreading apart and fading
-    dashes = np.zeros((B, W), np.float32)
-    for cx, half in ((610, 22), (726, 19)):
-        k, n = 14.0, 0
-        while k < B:
-            y = k + rng.uniform(-2, 2)
-            x = cx + rng.uniform(-3, 3)
-            hw, hh = half * (1 - 0.015 * n) * rng.uniform(0.8, 1.05), 3.2 + 0.15 * n
-            bright = 0.95 * np.exp(-k / 170)
-            y0, y1 = int(max(y - 3 * hh, 0)), int(min(y + 3 * hh + 1, B))
-            gy, gx = np.mgrid[y0:y1, int(x - 1.6 * hw):int(x + 1.6 * hw) + 1]
-            d = ((gx - x) / hw) ** 2 + ((gy - y) / hh) ** 2
-            dashes[y0:y1, gx[0, 0]:gx[0, -1] + 1] = np.maximum(
-                dashes[y0:y1, gx[0, 0]:gx[0, -1] + 1], bright * np.exp(-d * 1.6))
-            k += 28 * (1 + 0.06 * n)
-            n += 1
-    dash_col = np.array([220, 172, 222], np.float32)
-    a = (dashes * (1 - bot_w))[..., None]
-    bottom = bottom * (1 - a) + dash_col * a
-
-    tall = np.concatenate([top, src, bottom], 0)
-    tall[T:T + H] = src                                        # the picture itself, untouched
-    Image.fromarray(np.clip(tall, 0, 255).astype(np.uint8)).save(
-        os.path.join(ASSETS, "festivities-tall.webp"), "WEBP", quality=92, method=6)
-
-    # --- the motion map, extended the same way (at half size)
-    m = np.asarray(Image.open(os.path.join(ASSETS, "festivities-motion.png")).convert("RGB")).astype(np.float32)
-    h2 = m.shape[0]
-    k2 = np.arange(1, T // 2 + 1, dtype=np.float32)[:, None, None]
-    m_top = m[np.minimum(k2[:, 0, 0].astype(int) - 1, h2 - 1)] * np.exp(-k2 / 40) * np.array([0, 1, 0])
-    k3 = np.arange(1, B // 2 + 1, dtype=np.float32)[:, None, None]
-    m_bot = m[::-1][np.minimum(k3[:, 0, 0].astype(int) - 1, h2 - 1)] * np.exp(-k3 / 70) * np.array([1, 0, 0])
-    tall_m = np.concatenate([m_top[::-1], m, m_bot], 0)
-    Image.fromarray(np.clip(tall_m, 0, 255).astype(np.uint8)).save(
-        os.path.join(ASSETS, "festivities-tall-motion.png"), optimize=True)
-    if preview:
-        Image.fromarray(np.clip(tall, 0, 255).astype(np.uint8)).save(preview)
-    return W, T + H + B, T, B
-
-
 if __name__ == "__main__":
     import sys
-    if sys.argv[1:] == ["festivities-tall"]:  # only the festivities page's extended picture
-        print("size, rows added above, below:", make_festivities_tall(preview=os.environ.get("TALL_PREVIEW")))
-        sys.exit()
     if sys.argv[1:] == ["water"]:  # only the lotus page's water map
         make_families_water(os.environ.get("WATER_PREVIEW"))
         print("families-water.png", os.path.getsize(os.path.join(ASSETS, "families-water.png")))

@@ -23,9 +23,7 @@ import familiesWaterUrl from '../assets/families-water.png'
 // The third page: the schedule of the wedding festivities, and what on it moves (its pool,
 // its flowers in the breeze and its floating lotus; made by scripts/make_textures.py).
 import festivitiesUrl from '../assets/festivities.webp'
-// …extended with more night sky above and more pool below so it fills any phone screen
-import festivitiesTallUrl from '../assets/festivities-tall.webp'
-import festivitiesMotionUrl from '../assets/festivities-tall-motion.png'
+import festivitiesMotionUrl from '../assets/festivities-motion.png'
 // The fourth page: the wedding ceremony itself.
 import ceremonyUrl from '../assets/ceremony.webp'
 // The fifth page: the venue and its location.
@@ -47,7 +45,7 @@ export { invitationUrl }
 /** Each page's artwork, in order (the page backdrop on desktop follows these). */
 export const pageArt = [invitationUrl, familiesUrl, festivitiesUrl, ceremonyUrl, venueUrl]
 /** Everything the card shows, so it can be decoded before the flight ends. */
-export const invitationAssets = [depthUrl, flowersLeftUrl, flowersRightUrl, festivitiesTallUrl, ...pageArt]
+export const invitationAssets = [depthUrl, flowersLeftUrl, flowersRightUrl, ...pageArt]
 
 /**
  * The destination: the wedding invitation artwork, shown whole, with a little more depth —
@@ -212,20 +210,20 @@ export default function Invitation({ onSettled, onPage }) {
       </section>
 
       <section
-        className="invite__page invite__page--festivities invite__page--cover"
+        className="invite__page invite__page--festivities"
         role="img"
         aria-label="Wedding Festivities. Haldi: 15 May 2027, 10:00 AM. Mehendi: 15 May 2027, 4:00 PM. Sangeet: 15 May 2027, 7:00 PM. Wedding: 16 May 2027, 3:00 PM."
       >
         <motion.div className="invite__depth" style={{ y: festivities.y }}>
           <div className="invite__fill" style={{ backgroundImage: `url(${festivitiesUrl})` }} aria-hidden="true" />
           <motion.div className="invite__frame" style={{ scale: festivities.scale, opacity: festivities.opacity }}>
-            <img className="invite__art" src={festivitiesTallUrl} alt="" draggable="false" />
+            <img className="invite__art" src={festivitiesUrl} alt="" draggable="false" />
             {/* the flowers swaying in the night breeze, the pool rippling under the moon and the
                 lotus bobbing on it; all still for reduced motion */}
             {!reduce && (
               <LivingPicture
                 className="invite__art invite__living"
-                src={festivitiesTallUrl}
+                src={festivitiesUrl}
                 mapSrc={festivitiesMotionUrl}
                 fragment={NIGHT_BREEZE}
                 active={festivitiesInView}
