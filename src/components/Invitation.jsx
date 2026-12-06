@@ -32,6 +32,7 @@ import ceremonyUrl from '../assets/ceremony.webp'
 // The fifth page: the venue and its location.
 import venueUrl from '../assets/venue.webp'
 import LivingPicture from './LivingPicture.jsx'
+import PetalFall from './PetalFall.jsx'
 import { NIGHT_BREEZE, POND } from '../gl/pictureShaders'
 
 // The night breeze on the festivities page: gusts that build slowly and ease away (0 calm → 1 a
@@ -101,6 +102,8 @@ export default function Invitation({ onSettled, onPage }) {
   const [scrolled, setScrolled] = useState(false)
   // the lotus page is at least partly on screen (its water only moves while it can be seen)
   const [lotusInView, setLotusInView] = useState(false)
+  // the invitation page is at least partly on screen (its petals only fall while it can be seen)
+  const [inviteInView, setInviteInView] = useState(true)
   const [festivitiesInView, setFestivitiesInView] = useState(false)
 
   // the breeze, while the festivities page can be seen
@@ -117,6 +120,7 @@ export default function Invitation({ onSettled, onPage }) {
   useMotionValueEvent(at, 'change', (v) => {
     if (v > 0.03) setScrolled(true)
     setLotusInView(v > 0.001 && v < 1.999)
+    setInviteInView(v < 0.999)
     setFestivitiesInView(v > 1.001 && v < 2.999)
     const page = Math.round(v)
     if (page !== pageRef.current) {
@@ -218,6 +222,9 @@ export default function Invitation({ onSettled, onPage }) {
           </motion.div>
         </motion.div>
         <motion.div className="invite__shade" style={{ opacity: invite.shade }} aria-hidden="true" />
+
+        {/* petals drifting down through the scene, behind the flowers nearest to us */}
+        {!reduce && <PetalFall className="invite__petals" active={inviteInView} />}
 
         {/* out-of-focus flowers right in front of us; being nearer, they glide a little further
             than the card as we arrive */}
