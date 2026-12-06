@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react'
 // (its width shrinking and growing as it flips over), carried a little to one side by the breeze.
 // Nearer petals are larger, faster and a little out of focus; farther ones small and slow.
 
-const COLORS = [
+export const COLORS = [
   // [base, middle, tip]: the pinks of the card's own blossoms, pale enough to show on its sky
   ['#ec6f9c', '#ffbfd3', '#ffffff'],
   ['#e45e92', '#ffadc8', '#fff4f8'],
@@ -12,7 +12,7 @@ const COLORS = [
 ]
 
 // one petal drawn into a small canvas: a rounded teardrop with a little notch at its tip
-function petalSprite(colors, blur, back) {
+export function petalSprite(colors, blur, back) {
   const S = 96
   const c = document.createElement('canvas')
   c.width = c.height = S

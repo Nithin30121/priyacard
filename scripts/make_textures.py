@@ -382,13 +382,108 @@ def make_invitation_layers():
     sprite("flowers-right", (20, 1560, 340, 1900), blur=7, flip=True)
 
 
+def make_families_text(preview=None):
+    """The lotus page's wording, lifted off as light, line by line, so the card can place it on
+    the plain background (families-plain.webp) and animate it. families.webp is the same picture
+    with the wording on it; the two differ only by the wording and a faint grain, so the wording
+    is exactly what the worded picture adds to the plain one near the letters:
+      families-text-N.webp   each line's light, on black (the card adds it with a "screen" blend)
+      families-text.json     where each line sits, as fractions of the picture, top to bottom"""
+    plain = np.asarray(Image.open(os.path.join(ASSETS, "families-plain.webp")).convert("RGB")).astype(np.float32)
+    worded = np.asarray(Image.open(os.path.join(ASSETS, "families.webp")).convert("RGB")).astype(np.float32)
+    H, W, _ = plain.shape  # 1125 x 2000
+    sx, sy = W / 1125, H / 2000
+    x0, y0, x1, y1 = int(230 * sx), int(400 * sy), int(975 * sx), int(1490 * sy)   # the wording
+    bg, tx = plain[y0:y1, x0:x1], worded[y0:y1, x0:x1]
+    h, w = bg.shape[:2]
+    lift = tx.mean(-1) - bg.mean(-1)
+    letter = ndi.binary_opening(lift > 18, iterations=1)
+    lab, n = ndi.label(letter)
+    sizes = ndi.sum(letter, lab, range(1, n + 1))
+    letter &= np.isin(lab, np.flatnonzero(sizes >= 8) + 1)            # not stray grain
+    mark = ndi.distance_transform_edt(~letter) < 24 * sx                # the letters and their glow
+    light = np.where(tx > bg, np.clip(1 - (255 - tx) / np.maximum(255 - bg, 1), 0, 1), 0)
+    light[~mark] = 0
+
+    # lines, at the gaps between their bright strokes
+    strokes = (lift > 40).sum(1)
+    rows = np.flatnonzero(strokes > 1)
+    breaks = np.flatnonzero(np.diff(rows) > 3)
+    starts = [rows[0]] + [rows[b + 1] for b in breaks]
+    ends = [rows[b] for b in breaks] + [rows[-1]]
+    bands = []
+    for s0, e0 in zip(starts, ends):
+        if bands and e0 - s0 < 12 * sy:
+            bands[-1] = (bands[-1][0], e0)
+        else:
+            bands.append((s0, e0))
+    cuts = [0] + [int((bands[i][1] + bands[i + 1][0]) // 2) for i in range(len(bands) - 1)] + [h]
+    for f in [f for f in os.listdir(ASSETS) if f.startswith("families-text-")]:
+        os.remove(os.path.join(ASSETS, f))
+    layout = []
+    for i in range(len(bands)):
+        t, b = cuts[i], cuts[i + 1]
+        ys, xs = np.nonzero(light[t:b].max(-1) > 1 / 255)
+        if not len(ys):
+            continue
+        l, r = xs.min(), xs.max() + 1
+        name = f"families-text-{len(layout) + 1}.webp"
+        Image.fromarray(np.clip(light[t:b, l:r] * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(
+            os.path.join(ASSETS, name), "WEBP", quality=94, method=6)
+        layout.append({"file": name, "x": round((x0 + l) / W, 5), "y": round((y0 + t) / H, 5),
+                       "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)})
+    json.dump({"lines": layout}, open(os.path.join(ASSETS, "families-text.json"), "w"), indent=1)
+    if preview:  # the plain water | the wording's light | the two together | the worded picture
+        back = 255 - (255 - bg) * (1 - light)
+        print("lines", len(layout), [round(l["y"] * 2000) for l in layout],
+              "rebuilt vs worded picture, mean difference", round(float(np.abs(back - tx).mean()), 2))
+        Image.fromarray(np.clip(np.concatenate([bg, light * 255, back, tx], 1), 0, 255).astype(np.uint8)).save(preview)
+    return layout
+
+
+def make_families_shine(preview=None):
+    """families-shine.webp: the strokes of "Wedding" on the lotus page (white, their shape in the
+    alpha), for the gold light that sweeps across the word, and families-shine-glow.webp, their
+    soft halo, for the bloom that travels with it. Made from its lettering layer
+    (families-text-8.webp, which also holds the ornament beneath the word: the shine stops above
+    it); it sits exactly over the top of that layer."""
+    light = np.asarray(Image.open(os.path.join(ASSETS, "families-text-8.webp")).convert("RGB")).astype(np.float32) / 255
+    lum = light @ np.array([0.299, 0.587, 0.114], np.float32)
+    cut = int(round(lum.shape[0] * 236 / 346))
+    alpha = np.clip((lum[:cut] - 0.3) / 0.4, 0, 1)
+    alpha = alpha * alpha * (3 - 2 * alpha)
+    alpha *= np.clip((cut - np.arange(cut)) / 14, 0, 1)[:, None]  # easing off above the cut
+    rgba = np.zeros(alpha.shape + (4,), np.uint8)
+    rgba[..., :3] = 255
+    rgba[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(ASSETS, "families-shine.webp"), "WEBP", quality=90, method=6)
+    print("families-shine.webp", rgba.shape[1], "x", rgba.shape[0], "of", light.shape[1], "x", light.shape[0],
+          os.path.getsize(os.path.join(ASSETS, "families-shine.webp")))
+    # and families-shine-glow.webp: the same letters softened into a halo, for the bloom of light
+    # that travels with the shine
+    rgba[..., 3] = np.clip(blur(alpha, 7) * 1.7 * 255 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(ASSETS, "families-shine-glow.webp"), "WEBP", quality=85, method=6)
+    print("families-shine-glow.webp", os.path.getsize(os.path.join(ASSETS, "families-shine-glow.webp")))
+    if preview:
+        Image.fromarray(rgba[..., 3]).save(preview)
+
+
 def make_families_water(preview=None):
-    """families-water.png: where the water on the lotus page may move (white), fading to black
-    around everything that must stay perfectly still: the lettering and gold ornaments, the lotus
-    flowers, lily pads and petals, the peacock feather and the stones. Half resolution."""
+    """families-water.png, the lotus page's motion map (half resolution):
+        r = where the water may move (white), fading to black around everything that must not
+            ripple: the lotus flowers, lily pads and petals, the peacock feather and the stones
+        g = what floats and bobs on the water (the lily pads, the lotus flowers, the peacock
+            feather), each with a band of water around it that moves with it
+        b = each floating piece's own timing (a random phase), so they bob out of step; the
+            feather's is 1, so the shader can rock it about its middle
+    Made from families-plain.webp, the picture without its wording (the wording is its own
+    layer, so the water moves beneath it). Positions were measured on the earlier 941 x 1671
+    version of the same picture, and are scaled to this one."""
     from PIL import ImageDraw
-    src = Image.open(os.path.join(ASSETS, "families.webp")).convert("RGB")
-    W, H = src.size  # 941 x 1671
+    src = Image.open(os.path.join(ASSETS, "families-plain.webp")).convert("RGB")
+    W, H = src.size  # 1125 x 2000
+    fx, fy = W / 941, H / 1671
+    K = (fx + fy) / 2
     im = np.asarray(src).astype(np.float32) / 255
     r, g, b = im[..., 0], im[..., 1], im[..., 2]
     mx, mn = im.max(2), im.min(2)
@@ -397,6 +492,8 @@ def make_families_water(preview=None):
     v = mx
     h = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
     yy, xx = np.mgrid[0:H, 0:W]
+    xx = xx / fx                                         # in the measured version's pixels
+    yy = yy / fy
 
     # lily pads, clover and stems, all along the left (the golden glints on the water are a
     # similar yellow, so position tells them apart)
@@ -408,26 +505,15 @@ def make_families_water(preview=None):
     blossom = (h > 320) & (h < 357) & (s > 0.33) & (v > 0.82)
     lab, n = ndi.label(blossom)
     sizes = ndi.sum(blossom, lab, range(1, n + 1))
-    blossom = np.isin(lab, np.flatnonzero(sizes >= 80) + 1)
+    blossom = np.isin(lab, np.flatnonzero(sizes >= 80 * K * K) + 1)
     blossom = ndi.binary_fill_holes(ndi.binary_closing(blossom, iterations=3))
-    # the lettering and the gold ornaments: warm and bright, line by line down the centre
-    text_box = np.zeros((H, W), bool)
-    for x0, y0, x1, y1 in [(352, 358, 640, 452),      # top lotus ornament
-                           (268, 462, 738, 612),      # Son of / Tony and Pepper
-                           (296, 622, 704, 668),      # divider
-                           (276, 678, 734, 812),      # Daughter of / Thor and Alex
-                           (296, 832, 704, 878),      # divider
-                           (222, 896, 774, 1152),     # We joyfully invite you to / Wedding
-                           (318, 1152, 642, 1248)]:   # bottom lotus ornament
-        text_box[y0:y1, x0:x1] = True
-    gold = text_box & (v > 0.6) & ((h < 62) | (h > 338)) & (s > 0.2)
 
     # the feather's warm eye and gold quill sit inside the teal: close up its whole shape
     feather_box = (xx > 190) & (xx < 830) & (yy > 1215) & (yy < 1540)
-    feather = ndi.binary_closing(feather & feather_box, structure=np.ones((3, 3)), iterations=10)
+    feather = ndi.binary_closing(feather & feather_box, structure=np.ones((3, 3)), iterations=12)
     feather = ndi.binary_fill_holes(feather)
     quill = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(quill).line([(420, 1330), (812, 1520)], fill=255, width=12)   # the quill tip
+    ImageDraw.Draw(quill).line([(420 * fx, 1330 * fy), (812 * fx, 1520 * fy)], fill=255, width=14)   # the quill tip
     feather |= np.asarray(quill) > 0
 
     # the stones, which are close in colour to the water: marked by hand
@@ -436,22 +522,64 @@ def make_families_water(preview=None):
     for box in [(-10, 1358, 138, 1462), (-30, 1420, 92, 1535), (96, 1446, 280, 1565),
                 (-20, 1505, 168, 1690), (152, 1552, 365, 1690), (335, 1605, 448, 1690),
                 (435, 1612, 665, 1690), (795, 1578, 960, 1690)]:
-        sd.ellipse(box, fill=255)
+        sd.ellipse((box[0] * fx, box[1] * fy, box[2] * fx, box[3] * fy), fill=255)
 
-    still = (ndi.binary_dilation(leaves | blossom, iterations=2) | gold | feather
+    still = (ndi.binary_dilation(leaves | blossom, iterations=2) | feather
              | (np.asarray(stones) > 0))
-    still = ndi.binary_opening(still, iterations=1) | gold | feather   # drop stray single pixels
+    still = ndi.binary_opening(still, iterations=1) | feather   # drop stray single pixels
     # moving water fades in over ~14px away from anything still, so nothing still is ever pulled
     # into the ripples
-    dist = ndi.distance_transform_edt(~still)
+    dist = ndi.distance_transform_edt(~still) / K
     water = np.clip((dist - 4) / 14, 0, 1)
     water = water * water * (3 - 2 * water)
     out = Image.fromarray((water * 255).astype(np.uint8)).resize((W // 2, H // 2), Image.LANCZOS)
     out = out.filter(ImageFilter.GaussianBlur(1))
-    out.save(os.path.join(ASSETS, "families-water.png"), optimize=True)
-    if preview:  # the mask over the picture: still areas tinted red
+
+    # the floating pieces: each lily pad (and its clover) on its own, a lotus joined to the pads
+    # it rests on so the two never part
+    floaters = ndi.binary_dilation(leaves | (blossom & pads), iterations=2)
+    lab, n = ndi.label(ndi.binary_dilation(floaters, iterations=3)
+                       | ndi.binary_dilation(blossom & pads, iterations=10))
+    lab = np.asarray(Image.fromarray((lab * floaters).astype(np.int32)).resize((W // 2, H // 2), Image.NEAREST)).copy()
+    # the feather floats too, as one piece
+    feather_h = np.asarray(Image.fromarray(feather.astype(np.uint8) * 255).resize((W // 2, H // 2), Image.NEAREST)) > 0
+    n += 1
+    lab[feather_h] = n
+    fy_, fx_ = np.nonzero(feather_h)
+    print("feather middle (square units):", round((fx_.min() + fx_.max()) / 2 / (W // 2), 4),
+          round((fy_.min() + fy_.max()) / 2 / (W // 2), 4))
+    # how far each point is from the nearest piece, and from the next nearest (half-res pixels)
+    d1 = np.full(lab.shape, 1e9, np.float32)
+    d2 = np.full(lab.shape, 1e9, np.float32)
+    near = np.zeros(lab.shape, np.int32)
+    for i in range(1, n + 1):
+        if not (lab == i).any():
+            continue
+        d = ndi.distance_transform_edt(lab != i).astype(np.float32)
+        closer = d < d1
+        d2 = np.where(closer, d1, np.minimum(d2, d))
+        near = np.where(closer, i, near)
+        d1 = np.where(closer, d, d1)
+    # a piece carries the water within ~12px (full resolution) along with it, easing off by
+    # ~30px, and never where it meets the band of a neighbour (so the water never tears)
+    t1 = np.clip((d1 - 6) / 9, 0, 1)
+    t2 = np.clip((d2 - d1) / 6, 0, 1)
+    bob = (1 - t1 * t1 * (3 - 2 * t1)) * (t2 * t2 * (3 - 2 * t2))
+    # the stones never move, however near the feather they lie
+    stones_h = np.asarray(Image.fromarray(np.asarray(stones)).resize((W // 2, H // 2), Image.NEAREST)) > 0
+    t3 = np.clip((ndi.distance_transform_edt(~stones_h) - 2) / 6, 0, 1)
+    bob *= t3 * t3 * (3 - 2 * t3)
+    phase = np.random.default_rng(11).random(n + 1) * 0.97
+    phase[n] = 1.0
+    timing = phase[near]
+    rgb = np.stack([np.asarray(out), np.clip(bob * 255, 0, 255).astype(np.uint8),
+                    (timing * 255).astype(np.uint8)], -1)
+    Image.fromarray(rgb, "RGB").save(os.path.join(ASSETS, "families-water.png"), optimize=True)
+    if preview:  # the map over the picture: still areas red, floating pieces green
         p = np.asarray(src).astype(np.float32)
         p[..., 0] = p[..., 0] * water + (1 - water) * 255
+        fb = np.asarray(Image.fromarray((bob * 255).astype(np.uint8)).resize((W, H), Image.BILINEAR)) / 255.0
+        p[..., 1] = p[..., 1] * (1 - 0.6 * fb) + 255 * 0.6 * fb
         Image.fromarray(p.astype(np.uint8)).save(preview)
 
 
@@ -640,6 +768,12 @@ def make_festivities_motion(preview=None):
 
 if __name__ == "__main__":
     import sys
+    if sys.argv[1:] == ["families-text"]:  # only the lotus page's wording
+        make_families_text(os.environ.get("TEXT_PREVIEW"))
+        sys.exit()
+    if sys.argv[1:] == ["families-shine"]:  # only the shine across "Wedding" on the lotus page
+        make_families_shine(os.environ.get("SHINE_PREVIEW"))
+        sys.exit()
     if sys.argv[1:] == ["water"]:  # only the lotus page's water map
         make_families_water(os.environ.get("WATER_PREVIEW"))
         print("families-water.png", os.path.getsize(os.path.join(ASSETS, "families-water.png")))

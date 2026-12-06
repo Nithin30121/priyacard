@@ -22,8 +22,14 @@ import flowersRightUrl from '../assets/flowers-right.webp'
 import letteringLayout from '../assets/invitation-text.json'
 // The next page, reached by swiping up: the families and the invitation to the wedding.
 import familiesUrl from '../assets/families.webp'
+// …the same picture without its wording, which is laid over it as its own layers (made by
+// scripts/make_textures.py from the two), so the wording can be animated
+import familiesPlainUrl from '../assets/families-plain.webp'
+import familiesTextLayout from '../assets/families-text.json'
 // where that page's water may move (made by scripts/make_textures.py)
 import familiesWaterUrl from '../assets/families-water.png'
+import familiesShineUrl from '../assets/families-shine.webp'
+import familiesShineGlowUrl from '../assets/families-shine-glow.webp'
 // The third page: the schedule of the wedding festivities, and what on it moves (its pool,
 // its flowers in the breeze and its floating lotus; made by scripts/make_textures.py).
 import festivitiesUrl from '../assets/festivities.webp'
@@ -36,6 +42,7 @@ import ceremonyUrl from '../assets/ceremony.webp'
 import venueUrl from '../assets/venue.webp'
 import LivingPicture from './LivingPicture.jsx'
 import PetalFall from './PetalFall.jsx'
+import PondPetals from './PondPetals.jsx'
 import { NIGHT_BREEZE, POND } from '../gl/pictureShaders'
 
 // The night breeze on the festivities page: gusts that build slowly and ease away (0 calm → 1 a
@@ -62,6 +69,37 @@ const LETTERING = letteringLayout.lines.map((line) => ({
     height: `${line.h * 100}%`,
   },
 }))
+// the lotus page's wording, line by line, top to bottom
+const FAMILIES_TEXT_FILES = import.meta.glob('../assets/families-text-*.webp', { eager: true, import: 'default' })
+const FAMILIES_TEXT = familiesTextLayout.lines.map((line) => ({
+  ...line,
+  src: FAMILIES_TEXT_FILES[`../assets/${line.file}`],
+  box: { left: `${line.x * 100}%`, top: `${line.y * 100}%`, width: `${line.w * 100}%`, height: `${line.h * 100}%` },
+}))
+
+// Rise from the water: each line of the lotus page's wording floats up and settles, top to
+// bottom, whenever the page arrives
+const RISE_FROM = { opacity: 0, y: 26, scaleY: 0.85 }
+const RISE_TO = { opacity: 1, y: 0, scaleY: 1 }
+const RISE = { duration: 1.1, ease: [0.22, 0.6, 0.3, 1] }
+const RISE_DELAY = 0.15
+const RISE_STAGGER = 0.24
+
+// Gold shimmer: once the wording has risen, a band of warm light sweeps across "Wedding" (the
+// last line) every few seconds, shaped by its letters (families-shine.webp, which covers the top
+// of that line: the word, not the ornament beneath it)
+const WEDDING = familiesTextLayout.lines[familiesTextLayout.lines.length - 1]
+const SHINE_BOX = {
+  left: `${WEDDING.x * 100}%`,
+  top: `${WEDDING.y * 100}%`,
+  width: `${WEDDING.w * 100}%`,
+  height: `${WEDDING.h * (236 / 346) * 100}%`,
+}
+const SHINE_MASK = { WebkitMaskImage: `url(${familiesShineUrl})`, maskImage: `url(${familiesShineUrl})` }
+const SHINE_GLOW_MASK = { WebkitMaskImage: `url(${familiesShineGlowUrl})`, maskImage: `url(${familiesShineGlowUrl})` }
+const SHINE_DELAY = RISE_DELAY + (familiesTextLayout.lines.length - 1) * RISE_STAGGER + RISE.duration + 0.3
+const SHINE = { duration: 1.9, ease: 'easeInOut', repeat: Infinity, repeatDelay: 4.5, delay: SHINE_DELAY }
+
 // An energetic pull-in: each line snaps in from large to its place with a little bounce, one
 // after another in quick succession, then a glow sweeps over the names.
 const PULL_FROM = 1.7 // how large each line starts
@@ -92,6 +130,10 @@ export const invitationAssets = [
   flowersLeftUrl,
   flowersRightUrl,
   ...LETTERING.map((l) => l.src),
+  familiesPlainUrl,
+  ...FAMILIES_TEXT.map((l) => l.src),
+  familiesShineUrl,
+  familiesShineGlowUrl,
   ...pageArt,
 ]
 
@@ -117,6 +159,29 @@ export default function Invitation({ onSettled, onPage }) {
   // the invitation page is at least partly on screen (its petals only fall while it can be seen)
   const [inviteInView, setInviteInView] = useState(true)
   const [festivitiesInView, setFestivitiesInView] = useState(false)
+  // the lotus page's wording rises from the water on each arrival; it goes back under (out of
+  // sight) once the page is fully off screen, so it is ready to rise again
+  const [familiesShown, setFamiliesShown] = useState(false)
+
+  // touching the pond on the lotus page: rings spread from the spot. A tap or click makes a full
+  // ripple; dragging makes smaller ones along the way; on a computer the mouse just passing over
+  // the water leaves a soft trail.
+  const pondRef = useRef(null)
+  const lastRipple = useRef({ x: 0, y: 0, t: 0 })
+  const touchPond = (e, strength) => {
+    pondRef.current?.ripple(e.clientX, e.clientY, strength)
+    lastRipple.current = { x: e.clientX, y: e.clientY, t: performance.now() }
+  }
+  const onPondDown = (e) => touchPond(e, 1)
+  const onPondMove = (e) => {
+    const hover = e.pointerType === 'mouse' && !e.buttons
+    const { x, y, t } = lastRipple.current
+    const gap = performance.now() - t
+    const far = Math.hypot(e.clientX - x, e.clientY - y)
+    if (hover ? gap > 200 && far > 36 : gap > 110 && far > 26) touchPond(e, hover ? 0.35 : 0.7)
+  }
+  // a petal settling on the pond rings the water too
+  const landPetal = (u, v, strength) => pondRef.current?.rippleAt(u, v, strength)
 
   // the breeze, while a page with flowers in it can be seen (the invitation, the festivities)
   const breezy = inviteInView || festivitiesInView
@@ -182,6 +247,8 @@ export default function Invitation({ onSettled, onPage }) {
     setLotusInView(v > 0.001 && v < 1.999)
     setInviteInView(v < 0.999)
     setFestivitiesInView(v > 1.001 && v < 2.999)
+    if (v > 0.55 && v < 1.45) setFamiliesShown(true)
+    else if (v < 0.2 || v > 1.8) setFamiliesShown(false)
     const page = Math.round(v)
     if (page !== pageRef.current) {
       pageRef.current = page
@@ -362,21 +429,63 @@ export default function Invitation({ onSettled, onPage }) {
         className="invite__page invite__page--families"
         role="img"
         aria-label="Son of Tony and Pepper. Daughter of Thor and Alex. We joyfully invite you to the Wedding."
+        onPointerDown={reduce ? undefined : onPondDown}
+        onPointerMove={reduce ? undefined : onPondMove}
       >
         <motion.div className="invite__depth" style={{ y: lotus.y }}>
-          <div className="invite__fill" style={{ backgroundImage: `url(${familiesUrl})` }} aria-hidden="true" />
+          <div className="invite__fill" style={{ backgroundImage: `url(${familiesPlainUrl})` }} aria-hidden="true" />
           <motion.div className="invite__frame" style={{ scale: lotus.scale, opacity: lotus.opacity }}>
-            <img className="invite__art" src={familiesUrl} alt="" draggable="false" />
-            {/* the pond's water gently moving and glinting; still for reduced motion */}
+            <img className="invite__art" src={familiesPlainUrl} alt="" draggable="false" />
+            {/* the pond's water gently moving and glinting, beneath the wording too; still for
+                reduced motion */}
             {!reduce && (
               <LivingPicture
                 className="invite__art invite__living"
-                src={familiesUrl}
+                src={familiesPlainUrl}
                 mapSrc={familiesWaterUrl}
                 fragment={POND}
                 active={lotusInView}
+                controlRef={pondRef}
               />
             )}
+            {/* the wording, as light on the water: each line rises from the water as the page
+                arrives (simply there for reduced motion) */}
+            <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
+              {FAMILIES_TEXT.map((line, i) =>
+                reduce ? (
+                  <img key={line.file} src={line.src} alt="" draggable="false" style={line.box} />
+                ) : (
+                  <motion.img
+                    key={line.file}
+                    src={line.src}
+                    alt=""
+                    draggable="false"
+                    style={{ ...line.box, transformOrigin: '50% 100%' }}
+                    initial={RISE_FROM}
+                    animate={familiesShown ? RISE_TO : RISE_FROM}
+                    transition={familiesShown ? { ...RISE, delay: RISE_DELAY + i * RISE_STAGGER } : { duration: 0 }}
+                  />
+                ),
+              )}
+              {/* a gold shimmer sweeping across "Wedding" once the wording has risen */}
+              {!reduce &&
+                familiesShown &&
+                [
+                  ['invite__shine invite__shine--glow', SHINE_GLOW_MASK],
+                  ['invite__shine', SHINE_MASK],
+                ].map(([className, mask]) => (
+                  <motion.div
+                    key={className}
+                    className={className}
+                    style={{ ...SHINE_BOX, ...mask }}
+                    initial={{ backgroundPosition: '100% 0%' }}
+                    animate={{ backgroundPosition: '0% 0%' }}
+                    transition={SHINE}
+                  />
+                ))}
+            </div>
+            {/* petals coming down onto the pond, each with a ring where it lands */}
+            {!reduce && <PondPetals className="invite__petals" active={lotusInView} onLand={landPetal} />}
           </motion.div>
         </motion.div>
         <motion.div className="invite__shade" style={{ opacity: lotus.shade }} aria-hidden="true" />

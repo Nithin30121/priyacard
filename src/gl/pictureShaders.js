@@ -17,6 +17,9 @@ uniform sampler2D uMap;
 uniform float uTime;
 uniform float uAspect;
 uniform float uWind;
+// ripples started by a touch: xy = where (square units), z = when (seconds, as uTime), w = how
+// strong (0 = none)
+uniform vec4 uRipples[6];
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -47,8 +50,10 @@ float standout(vec2 uv, float lum, float reach) {
 }
 `
 
-/** The lotus page: its sunlit pond swaying, glinting, with rings spreading from the feather.
- *  Map: r = how freely the water may move. */
+/** The lotus page: its sunlit pond swaying, glinting, with rings spreading from the feather and
+ *  the lily pads, lotus flowers and the feather itself bobbing on it.
+ *  Map: r = how freely the water may move, g = something floating (and the water right around
+ *  it, which moves with it), b = that piece's own timing (1 = the feather). */
 export const POND = /* glsl */ `${COMMON}
 // a slowly drifting field of small sideways shifts: broad swells, smaller ripples on top
 vec2 flow(vec2 p, float t) {
@@ -64,7 +69,29 @@ vec2 flow(vec2 p, float t) {
 void main() {
   float t = uTime;
   vec2 p = vec2(vUv.x, vUv.y * uAspect);       // square units: 1 = the picture's width
-  float w = texture2D(uMap, vUv).r;
+  vec3 m = texture2D(uMap, vUv).rgb;
+  float w = m.r;
+  float fl = m.g;
+
+  // the lily pads and lotus flowers bob on the water, each in its own time: drifting a little
+  // to and fro as the pond moves under them, rising and settling (catching a little more of
+  // the sun as they rise)
+  float ph = m.b * 6.2832;
+  float rise = sin(t * 0.83 + ph * 1.7);
+  vec2 bob = vec2(sin(t * 0.47 + ph) * 0.0068 + rise * 0.0014,
+                  (cos(t * 0.39 + ph * 1.3) * 0.006 - rise * 0.0016) / uAspect);
+
+  // the peacock feather, long and light, rocks slowly about its middle as the water lifts and
+  // lets it down, drifting a little to and fro
+  if (m.b > 0.99) {
+    vec2 mid = vec2(0.536, 1.473);
+    float tilt = sin(t * 0.41 + 0.8) * 0.011 + sin(t * 0.67 + 2.1) * 0.004;
+    rise = sin(t * 0.58 + 0.4);
+    vec2 d = (p - mid) / (1.0 + rise * 0.005);
+    vec2 src = mid + vec2(cos(tilt) * d.x + sin(tilt) * d.y, cos(tilt) * d.y - sin(tilt) * d.x)
+              + vec2(sin(t * 0.33 + 1.0) * 0.0032, cos(t * 0.27 + 2.4) * 0.0028);
+    bob = vec2(src.x - p.x, (src.y - p.y) / uAspect);
+  }
 
   // the water sways gently
   vec2 shift = flow(p, t) * vec2(0.0105, 0.0078);
@@ -77,8 +104,27 @@ void main() {
   float env = smoothstep(0.025, 0.07, r) * (1.0 - smoothstep(0.11, 0.24, r));
   shift += rd / max(r, 1e-3) * ring * env * 0.0022;
 
-  vec2 uv = clamp(vUv + shift * w, vec2(0.0), vec2(1.0));
+  // rings spreading from wherever the water was touched, fading as they widen
+  float crest = 0.0;
+  float trough = 0.0;
+  for (int i = 0; i < 6; i++) {
+    vec4 rp = uRipples[i];
+    if (rp.w <= 0.0) continue;
+    float age = t - rp.z;
+    if (age < 0.0 || age > 4.0) continue;
+    vec2 dv = p - rp.xy;
+    float dist = length(dv);
+    float x = dist - age * 0.16;                   // the ring front widens steadily
+    float band = exp(-x * x / 0.0024) * (1.0 - age / 4.0) * (1.0 - age / 4.0) * rp.w;
+    float wave = sin(x * 150.0) * band;
+    shift += dv / max(dist, 1e-3) * wave * 0.009;
+    crest += max(wave, 0.0);
+    trough += max(-wave, 0.0);
+  }
+
+  vec2 uv = clamp(vUv + mix(shift * w, bob, fl), vec2(0.0), vec2(1.0));
   vec3 col = texture2D(uImage, uv).rgb;
+  col *= 1.0 + rise * 0.045 * fl * (1.0 - w);
 
   // the golden glints twinkle as the surface moves: only small bright points, never the
   // broad sunbeams
@@ -95,8 +141,12 @@ void main() {
 
   // a soft glint on the crests of the rings
   col += pow(max(ring, 0.0), 6.0) * env * w * 0.05 * vec3(1.0, 0.9, 0.75);
+  // and on the touch ripples' crests
+  col += crest * w * 0.22 * vec3(1.0, 0.9, 0.78);
+  col *= 1.0 - trough * w * 0.1;
 
-  gl_FragColor = vec4(col * w, w); // premultiplied: only the water is drawn
+  float a = max(w, fl);
+  gl_FragColor = vec4(col * a, a); // premultiplied: only the water and what floats on it
 }
 `
 

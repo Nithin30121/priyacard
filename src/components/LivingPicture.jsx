@@ -16,9 +16,12 @@ function loadImage(src) {
  * shaders in pictureShaders.js. It is a canvas laid exactly over the picture's <img> (give it the
  * same sizing class) that draws only what moves. It animates only while `active`, and shows
  * nothing until its first frame is ready, so the still picture is always there underneath.
- * `wind` (optional) is a Framer Motion value from 0 (calm) to 1 (a gust).
+ * `wind` (optional) is a Framer Motion value from 0 (calm) to 1 (a gust). `controlRef`
+ * (optional) is given `ripple(clientX, clientY, strength)`, which starts rings spreading from that
+ * point on the screen (for shaders that draw them), and `rippleAt(u, v, strength)`, the same at a
+ * place on the picture (fractions of its width and height).
  */
-export default function LivingPicture({ src, mapSrc, fragment, active, wind, className }) {
+export default function LivingPicture({ src, mapSrc, fragment, active, wind, className, controlRef }) {
   const canvasRef = useRef(null)
   const rendererRef = useRef(null)
   const [ready, setReady] = useState(false)
@@ -34,15 +37,32 @@ export default function LivingPicture({ src, mapSrc, fragment, active, wind, cla
         } catch (err) {
           console.warn(err)
         }
-        if (rendererRef.current) setReady(true)
+        if (rendererRef.current) {
+          setReady(true)
+          if (controlRef) {
+            controlRef.current = {
+              ripple(clientX, clientY, strength = 1) {
+                const r = canvasRef.current?.getBoundingClientRect()
+                if (!r || !rendererRef.current) return
+                const u = (clientX - r.left) / r.width
+                const v = (clientY - r.top) / r.height
+                if (u >= 0 && u <= 1 && v >= 0 && v <= 1) rendererRef.current.addRipple(u, v, strength)
+              },
+              rippleAt(u, v, strength = 1) {
+                rendererRef.current?.addRipple(u, v, strength)
+              },
+            }
+          }
+        }
       })
       .catch(() => {})
     return () => {
       cancelled = true
       rendererRef.current?.dispose()
       rendererRef.current = null
+      if (controlRef) controlRef.current = null
     }
-  }, [src, mapSrc, fragment])
+  }, [src, mapSrc, fragment, controlRef])
 
   useEffect(() => {
     const renderer = rendererRef.current

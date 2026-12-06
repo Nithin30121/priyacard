@@ -370,7 +370,7 @@ body {
 }
 
 .invite__page--families {
-  --ar: 941 / 1671;
+  --ar: 1125 / 2000;
   background: #5b2a63;
 }
 
@@ -524,6 +524,39 @@ body {
 .invite__lettering--light,
 .invite__glow {
   mix-blend-mode: screen;
+}
+
+/* the gold light that sweeps across "Wedding" on the lotus page, shaped by its letters */
+.invite__shine {
+  position: absolute;
+  mix-blend-mode: screen;
+  background-image: linear-gradient(
+    105deg,
+    transparent 38%,
+    rgba(255, 208, 130, 0.35) 45%,
+    rgba(255, 248, 226, 0.95) 50%,
+    rgba(255, 208, 130, 0.35) 55%,
+    transparent 62%
+  );
+  background-size: 260% 100%;
+  background-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  pointer-events: none;
+}
+
+/* the soft bloom of gold that travels with it, around the letters */
+.invite__shine--glow {
+  background-image: linear-gradient(
+    105deg,
+    transparent 36%,
+    rgba(255, 196, 120, 0.28) 44%,
+    rgba(255, 222, 160, 0.75) 50%,
+    rgba(255, 196, 120, 0.28) 56%,
+    transparent 64%
+  );
 }
 
 /* the glow that passes over the names: a soft, brightened copy of their light */

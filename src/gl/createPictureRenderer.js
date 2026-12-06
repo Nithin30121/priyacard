@@ -78,6 +78,11 @@ export function createPictureRenderer(canvas, image, map, fragment) {
   gl.uniform1f(gl.getUniformLocation(program, 'uAspect'), image.naturalHeight / image.naturalWidth)
   const uTime = gl.getUniformLocation(program, 'uTime')
   const uWind = gl.getUniformLocation(program, 'uWind')
+  // touch ripples (shaders that have them): the last six, newest replacing oldest
+  const uRipples = gl.getUniformLocation(program, 'uRipples[0]') || gl.getUniformLocation(program, 'uRipples')
+  const ripples = new Float32Array(6 * 4)
+  let nextRipple = 0
+  const aspect = image.naturalHeight / image.naturalWidth
 
   // never more pixels than the picture itself has
   const maxWidth = image.naturalWidth
@@ -93,10 +98,17 @@ export function createPictureRenderer(canvas, image, map, fragment) {
         gl.viewport(0, 0, w, h)
       }
     },
+    /** A ripple at (u, v), fractions of the picture, starting now. */
+    addRipple(u, v, strength = 1) {
+      if (!uRipples) return
+      ripples.set([u, v * aspect, (performance.now() / 1000) % 900, strength], nextRipple * 4)
+      nextRipple = (nextRipple + 1) % 6
+    },
     render(seconds, wind = 0) {
       // kept to a modest range so the noise stays precise on phones
       gl.uniform1f(uTime, seconds % 900)
       gl.uniform1f(uWind, wind)
+      if (uRipples) gl.uniform4fv(uRipples, ripples)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     },
     dispose() {
