@@ -465,6 +465,71 @@ def hsv(im):
     return h, s, mx
 
 
+def make_invitation_motion(preview=None):
+    """invitation-motion.png, the invitation's flowers in the breeze (half resolution), in the
+    same layout as festivities-motion.png: g = how freely each part may sway (r and b unused).
+    The vines hanging down the golden pillar move most at their tips, the blossoms along Radha's
+    balcony a little, the bush in the bottom-left corner most at its top. Radha, Krishna and the
+    gilded pillar and balcony stay perfectly still. Made from invitation-plain.webp (the picture
+    as the page shows it, without its lettering), so the lettering is never taken for blossoms."""
+    from PIL import ImageDraw
+    src = Image.open(os.path.join(ASSETS, "invitation-plain.webp")).convert("RGB")
+    W, H = src.size  # 1125 x 2000
+    im = np.asarray(src).astype(np.float32) / 255
+    h, s, v = hsv(im)
+    yy, xx = np.mgrid[0:H, 0:W]
+    sx, sy = W / 1125, H / 2000
+    K = 1.18
+
+    def px(n):
+        return max(1, int(round(n * K)))
+
+    def box(x0, y0, x1, y1):
+        return (xx >= x0 * sx) & (xx < x1 * sx) & (yy >= y0 * sy) & (yy < y1 * sy)
+
+    # blossoms and leaves: the sky here is pink too, so a blossom must also be textured (petals,
+    # centres and edges), where the sky is smooth
+    lum = im.mean(-1)
+    g = ndi.gaussian_filter
+    texture = np.sqrt(np.maximum(g(lum ** 2, 3) - g(lum, 3) ** 2, 0))
+    pink = (h > 295) & (h < 355) & (s > 0.3) & (v > 0.45) & (texture > 0.035)
+    leaf = (h > 50) & (h < 170) & (s > 0.25) & (v > 0.12)
+    bloom = ndi.binary_closing(pink | leaf, iterations=2)
+
+    # (the lettering is its own layer over plain sky, so the flowers beside it may move)
+    text, couple = invitation_masks(W, H)
+    still = ndi.binary_dilation(couple, iterations=px(8))
+    # the gilded pillar, its capital and the carved balcony, pale where the sun catches them:
+    # rigid gold. Only its solid surfaces count, so the flowers on it still move.
+    stone = (h > 16) & (h < 60) & (s > 0.15) & (v > 0.5) & (xx > 0.74 * W) & ~leaf & ~pink
+    stone = ndi.binary_opening(stone, iterations=px(4))
+
+    vine = bloom & box(560, 0, 1125, 1380)               # hanging from the top, down the pillar
+    balcony = bloom & box(780, 1380, 1125, 2000)         # along Radha's balcony
+    bush = bloom & box(0, 1560, 470, 2000)               # the bush in the bottom-left corner
+    from_top = yy.astype(np.float32)
+    from_pillar = np.abs(xx - 1030.0 * sx)
+    reach_vine = np.clip(np.minimum(from_top, np.where(yy > 230 * sy, from_pillar, 1e9)) / (230 * K), 0.3, 1)
+    reach_balcony = np.clip(np.abs(xx - 1000.0 * sx) / (130 * K), 0.25, 0.8)
+    reach_bush = np.clip((H - yy) / (300 * K), 0.25, 1)
+    sway = np.zeros((H, W), np.float32)
+    for part, reach, grow in ((vine, reach_vine, 20), (balcony, reach_balcony, 14), (bush, reach_bush, 18)):
+        part = ndi.binary_opening(part, iterations=1)
+        halo = blur(ndi.binary_dilation(part, iterations=px(grow)).astype(np.float32), 3 * K)
+        sway = np.maximum(sway, halo * reach)
+    sway *= 1 - blur(still.astype(np.float32), 5 * K)
+    sway *= 1 - blur(ndi.binary_dilation(stone, iterations=px(1)).astype(np.float32), 5 * K)
+    sway = np.clip(sway, 0, 1)
+
+    rgb = np.stack([np.zeros_like(sway), sway, np.zeros_like(sway)], 2)
+    out = Image.fromarray((rgb * 255).astype(np.uint8), "RGB").resize((W // 2, H // 2), Image.LANCZOS)
+    out.save(os.path.join(ASSETS, "invitation-motion.png"), optimize=True)
+    if preview:  # swaying parts tinted green
+        p = np.asarray(src).astype(np.float32)
+        p[..., 1] = p[..., 1] * (1 - 0.7 * sway) + 255 * 0.7 * sway
+        Image.fromarray(p.astype(np.uint8)).save(preview)
+
+
 def make_festivities_motion(preview=None):
     """festivities-motion.png, the moving parts of the festivities page (half resolution):
       r  the pool: ripples (fading out around the steps, Radha's skirt, the lotus and the swan)
@@ -584,6 +649,10 @@ if __name__ == "__main__":
         make_invitation_layers()
         for fn in ("invitation-plain.webp", "invitation-depth.webp", "flowers-left.webp", "flowers-right.webp"):
             print(fn, os.path.getsize(os.path.join(ASSETS, fn)))
+        sys.exit()
+    if sys.argv[1:] == ["invitation-motion"]:  # only the invitation's flowers in the breeze
+        make_invitation_motion(os.environ.get("MOTION_PREVIEW"))
+        print("invitation-motion.png", os.path.getsize(os.path.join(ASSETS, "invitation-motion.png")))
         sys.exit()
     if sys.argv[1:] == ["festivities"]:  # only the festivities page's motion map
         make_festivities_motion(os.environ.get("MOTION_PREVIEW"))

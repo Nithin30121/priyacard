@@ -7,6 +7,7 @@ import {
   useMotionValueEvent,
   useReducedMotion,
   useScroll,
+  useSpring,
   useTransform,
 } from 'framer-motion'
 import invitationUrl from '../assets/invitation.webp'
@@ -27,6 +28,8 @@ import familiesWaterUrl from '../assets/families-water.png'
 // its flowers in the breeze and its floating lotus; made by scripts/make_textures.py).
 import festivitiesUrl from '../assets/festivities.webp'
 import festivitiesMotionUrl from '../assets/festivities-motion.png'
+// where the invitation's flowers may sway in the breeze (made by scripts/make_textures.py)
+import invitationMotionUrl from '../assets/invitation-motion.png'
 // The fourth page: the wedding ceremony itself.
 import ceremonyUrl from '../assets/ceremony.webp'
 // The fifth page: the venue and its location.
@@ -71,6 +74,15 @@ const GLOW_START = 1.7 // as the last line lands
 const GLOW = { duration: 1.8, times: [0, 0.4, 1], ease: 'easeInOut' }
 const GLOW_STAGGER = 0.35
 
+// After the titles land, the camera never quite stops: a very slow push-in and drift across the
+// scene (picture, flowers and titles together) over a long, gentle loop.
+const DRIFT = {
+  scale: [1, 1.05, 1.08, 1.045, 1],
+  x: ['0%', '-1.2%', '0.6%', '1.3%', '0%'],
+  y: ['0%', '-0.8%', '-1.3%', '-0.4%', '0%'],
+}
+const DRIFT_LOOP = { duration: 30, delay: 2.6, ease: 'easeInOut', repeat: Infinity }
+
 export { invitationUrl }
 /** Each page's artwork, in order (the page backdrop on desktop follows these). */
 export const pageArt = [invitationUrl, familiesUrl, festivitiesUrl, ceremonyUrl, venueUrl]
@@ -106,13 +118,61 @@ export default function Invitation({ onSettled, onPage }) {
   const [inviteInView, setInviteInView] = useState(true)
   const [festivitiesInView, setFestivitiesInView] = useState(false)
 
-  // the breeze, while the festivities page can be seen
+  // the breeze, while a page with flowers in it can be seen (the invitation, the festivities)
+  const breezy = inviteInView || festivitiesInView
   const wind = useMotionValue(GUSTS[0])
   useEffect(() => {
-    if (reduce || !festivitiesInView) return
+    if (reduce || !breezy) return
     const gusts = animate(wind, GUSTS, GUST_CYCLE)
     return () => gusts.stop()
-  }, [reduce, festivitiesInView, wind])
+  }, [reduce, breezy, wind])
+
+  // Tilt depth on the invitation: tilting the phone (or moving the mouse on a computer) shifts
+  // the titles, the falling petals and the nearest flowers against the picture behind them,
+  // the nearer the more, so the page feels layered. -1 … 1 each way, eased by a spring.
+  const tiltX = useMotionValue(0)
+  const tiltY = useMotionValue(0)
+  const tx = useSpring(tiltX, { stiffness: 45, damping: 14 })
+  const ty = useSpring(tiltY, { stiffness: 45, damping: 14 })
+  const titlesX = useTransform(tx, (v) => v * 7)
+  const titlesY = useTransform(ty, (v) => v * 5)
+  const petalsX = useTransform(tx, (v) => v * 12)
+  const petalsY = useTransform(ty, (v) => v * 8)
+  const nearX = useTransform(tx, (v) => v * 20)
+  const nearY = useTransform(ty, (v) => v * 13)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (reduce || !inviteInView || !el) return
+    const clamp = (v) => Math.max(-1, Math.min(1, v))
+    let base = null
+    // the phone's tilt, measured from how it is being held (which slowly becomes the new rest)
+    const onTilt = (e) => {
+      if (e.gamma == null || e.beta == null) return
+      if (!base) base = { g: e.gamma, b: e.beta }
+      base.g += (e.gamma - base.g) * 0.01
+      base.b += (e.beta - base.b) * 0.01
+      tiltX.set(clamp((e.gamma - base.g) / 16))
+      tiltY.set(clamp((e.beta - base.b) / 16))
+    }
+    const onPointer = (e) => {
+      if (e.pointerType !== 'mouse') return
+      const r = el.getBoundingClientRect()
+      tiltX.set(clamp(((e.clientX - r.left) / r.width) * 2 - 1))
+      tiltY.set(clamp(((e.clientY - r.top) / r.height) * 2 - 1))
+    }
+    const onLeave = () => {
+      tiltX.set(0)
+      tiltY.set(0)
+    }
+    window.addEventListener('deviceorientation', onTilt)
+    el.addEventListener('pointermove', onPointer)
+    el.addEventListener('pointerleave', onLeave)
+    return () => {
+      window.removeEventListener('deviceorientation', onTilt)
+      el.removeEventListener('pointermove', onPointer)
+      el.removeEventListener('pointerleave', onLeave)
+    }
+  }, [reduce, inviteInView, tiltX, tiltY])
 
   // how far down the pages we are: 0 = the invitation, 1 = the lotus page, 2 = the festivities
   const { scrollY } = useScroll({ container: scrollRef })
@@ -156,80 +216,112 @@ export default function Invitation({ onSettled, onPage }) {
     >
       <section className="invite__page" role="img" aria-label="The Wedding of Priyanka and Vamshi Krishna">
         <motion.div className="invite__depth" style={{ y: invite.y }}>
-          {/* the artwork softly extended to fill any screen shape, so nothing is ever cropped */}
-          <div className="invite__fill" style={{ backgroundImage: `url(${invitationUrl})` }} aria-hidden="true" />
-
+          {/* the slow camera drift over the whole scene; none for reduced motion */}
           <motion.div
-            className="invite__frame"
-            initial={{ scale: reduce ? 1.02 : 1.1 }}
-            animate={{ scale: 1 }}
-            transition={reduce ? SOFT_SETTLE : SETTLE}
-            onAnimationComplete={settle}
+            className="invite__drift"
+            animate={reduce ? undefined : DRIFT}
+            transition={DRIFT_LOOP}
           >
-            <img className="invite__art" src={depthUrl} alt="" draggable="false" />
-            {/* faint golden light falling from the upper right, through the flowers to the couple */}
-            <div className="invite__layer invite__rays" aria-hidden="true" />
-            {/* a softened copy on top that dissolves away as we arrive: the picture comes into focus */}
-            <motion.img
-              className="invite__art invite__art--soft"
-              src={depthUrl}
-              alt=""
-              draggable="false"
-              aria-hidden="true"
-              initial={{ opacity: reduce ? 0.6 : 1 }}
-              animate={{ opacity: 0 }}
-              transition={{ duration: reduce ? 0.6 : 0.8, delay: reduce ? 0 : 0.08, ease: [0.4, 0, 0.3, 1] }}
-            />
-            {/* the lettering, its light glowing out of the sky: each line pulls in from large */}
-            <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
-              {LETTERING.map((line, i) => (
-                <motion.img
-                  key={line.file}
-                  src={line.src}
-                  alt=""
-                  draggable="false"
-                  style={line.box}
-                  initial={reduce ? { opacity: 0 } : { opacity: 0, scale: PULL_FROM }}
-                  animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1 }}
-                  transition={
-                    reduce
-                      ? LETTERING_SOFT
-                      : {
-                          scale: { ...PULL_SPRING, delay: PULL_DELAY + i * PULL_STAGGER },
-                          opacity: { ...PULL_FADE, delay: PULL_DELAY + i * PULL_STAGGER },
-                        }
-                  }
+            {/* the artwork softly extended to fill any screen shape, so nothing is ever cropped */}
+            <div className="invite__fill" style={{ backgroundImage: `url(${invitationUrl})` }} aria-hidden="true" />
+
+            <motion.div
+              className="invite__frame"
+              initial={{ scale: reduce ? 1.02 : 1.1 }}
+              animate={{ scale: 1 }}
+              transition={reduce ? SOFT_SETTLE : SETTLE}
+              onAnimationComplete={settle}
+            >
+              <img className="invite__art" src={depthUrl} alt="" draggable="false" />
+              {/* its flowers swaying in the breeze: the vines down the pillar, the blossoms along
+                  the balcony, the bush in the corner; still for reduced motion */}
+              {!reduce && (
+                <LivingPicture
+                  className="invite__art invite__living"
+                  src={depthUrl}
+                  mapSrc={invitationMotionUrl}
+                  fragment={NIGHT_BREEZE}
+                  active={inviteInView}
+                  wind={wind}
                 />
-              ))}
-            </div>
-            {/* then a soft glow passes over each name (light added over the picture) */}
-            {!reduce && (
-              <div className="invite__layer invite__lettering invite__glow" aria-hidden="true">
-                {LETTERING.filter((line) => line.name).map((line, i) => (
+              )}
+              {/* faint golden light falling from the upper right, through the flowers to the couple */}
+              <div className="invite__layer invite__rays" aria-hidden="true" />
+              {/* a softened copy on top that dissolves away as we arrive: the picture comes into focus */}
+              <motion.img
+                className="invite__art invite__art--soft"
+                src={depthUrl}
+                alt=""
+                draggable="false"
+                aria-hidden="true"
+                initial={{ opacity: reduce ? 0.6 : 1 }}
+                animate={{ opacity: 0 }}
+                transition={{ duration: reduce ? 0.6 : 0.8, delay: reduce ? 0 : 0.08, ease: [0.4, 0, 0.3, 1] }}
+              />
+              {/* the lettering, its light glowing out of the sky: each line pulls in from large */}
+              <motion.div
+                className="invite__layer invite__lettering invite__lettering--light"
+                style={{ x: titlesX, y: titlesY }}
+                aria-hidden="true"
+              >
+                {LETTERING.map((line, i) => (
                   <motion.img
                     key={line.file}
                     src={line.src}
                     alt=""
                     draggable="false"
                     style={line.box}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: [0, 0.95, 0] }}
-                    transition={{ ...GLOW, delay: GLOW_START + i * GLOW_STAGGER }}
+                    initial={reduce ? { opacity: 0 } : { opacity: 0, scale: PULL_FROM }}
+                    animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1 }}
+                    transition={
+                      reduce
+                        ? LETTERING_SOFT
+                        : {
+                            scale: { ...PULL_SPRING, delay: PULL_DELAY + i * PULL_STAGGER },
+                            opacity: { ...PULL_FADE, delay: PULL_DELAY + i * PULL_STAGGER },
+                          }
+                    }
                   />
                 ))}
-              </div>
-            )}
+              </motion.div>
+              {/* then a soft glow passes over each name (light added over the picture) */}
+              {!reduce && (
+                <motion.div
+                  className="invite__layer invite__lettering invite__glow"
+                  style={{ x: titlesX, y: titlesY }}
+                  aria-hidden="true"
+                >
+                  {LETTERING.filter((line) => line.name).map((line, i) => (
+                    <motion.img
+                      key={line.file}
+                      src={line.src}
+                      alt=""
+                      draggable="false"
+                      style={line.box}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: [0, 0.95, 0] }}
+                      transition={{ ...GLOW, delay: GLOW_START + i * GLOW_STAGGER }}
+                    />
+                  ))}
+                </motion.div>
+              )}
+            </motion.div>
           </motion.div>
         </motion.div>
         <motion.div className="invite__shade" style={{ opacity: invite.shade }} aria-hidden="true" />
 
         {/* petals drifting down through the scene, behind the flowers nearest to us */}
-        {!reduce && <PetalFall className="invite__petals" active={inviteInView} />}
+        {!reduce && (
+          <motion.div className="invite__petals" style={{ x: petalsX, y: petalsY }}>
+            <PetalFall className="invite__petals" active={inviteInView} />
+          </motion.div>
+        )}
 
         {/* out-of-focus flowers right in front of us; being nearer, they glide a little further
             than the card as we arrive */}
         <motion.div
           className="invite__foreground"
+          style={{ x: nearX, y: nearY }}
           initial={{ scale: reduce ? 1.03 : 1.25 }}
           animate={{ scale: 1 }}
           transition={reduce ? SOFT_SETTLE : SETTLE}
