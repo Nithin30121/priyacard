@@ -158,30 +158,170 @@ def make_noise():
 
 
 def invitation_masks(W, H):
-    """Masks over the invitation, in its own pixels: what must stay sharp."""
+    """Masks over the invitation (the 1125 x 2000 phone-shaped version), measured in its own
+    pixels: what must stay sharp."""
     from PIL import ImageDraw
 
     def poly(polys):
         m = Image.new("L", (W, H), 0)
         d = ImageDraw.Draw(m)
         for pts in polys:
-            d.polygon([(x * W / 944, y * H / 1665) for x, y in pts], fill=255)
+            d.polygon([(x * W / 1125, y * H / 2000) for x, y in pts], fill=255)
         return np.asarray(m) > 0
 
-    text = poly([[(110, 260), (830, 260), (830, 830), (110, 830)]])
+    text = poly([[(160, 320), (960, 320), (960, 980), (160, 980)]])
     couple = poly([
-        [(555, 805), (790, 800), (944, 890), (944, 1150), (800, 1155), (705, 1165), (690, 1300),
-         (585, 1305), (585, 1195), (635, 1115), (595, 1000), (565, 900)],          # Radha
-        [(285, 1215), (480, 1205), (565, 1255), (700, 1245), (712, 1355), (630, 1430), (612, 1665),
-         (160, 1665), (230, 1515), (292, 1420), (270, 1300)],                       # Krishna
+        [(690, 1000), (800, 985), (900, 1010), (1000, 1060), (1125, 1090), (1125, 1385), (990, 1390),
+         (900, 1365), (820, 1405), (795, 1565), (715, 1575), (730, 1430), (765, 1320), (755, 1185),
+         (695, 1115)],                                                               # Radha
+        [(410, 1490), (520, 1455), (620, 1495), (700, 1515), (795, 1495), (810, 1600), (785, 1700),
+         (805, 2000), (370, 2000), (245, 1960), (295, 1850), (395, 1700), (415, 1600)],  # Krishna
     ])
     return text, couple
+
+
+def make_invitation_text(preview=None):
+    """Lifts the lettering off the invitation, so the card can animate it:
+      invitation-plain.webp      the picture with the lettering, and the dark haze painted behind
+                                 it, taken away and plain sky painted back (all else untouched)
+      invitation-text-N.webp     the lettering's light, line by line (ornaments, "The Wedding of",
+                                 each name, "and"), glow included, on black: the card adds it to
+                                 the sky with a "screen" blend
+      invitation-text.json       where each line sits, as fractions of the picture, and which
+                                 lines are the names
+    Added (screen) over invitation-plain, the lines give back the lettering just as it was, on
+    plain sky instead of the dark haze."""
+    from scipy.ndimage import gaussian_filter, median_filter, zoom
+    src = Image.open(os.path.join(ASSETS, "invitation.webp")).convert("RGB")
+    W, H = src.size
+    im = np.asarray(src).astype(np.float32)
+    sx, sy = W / 1125, H / 2000
+    x0, y0, x1, y1 = int(105 * sx), int(300 * sy), int(962 * sx), int(1005 * sy)   # the lettering
+    reg = im[y0:y1, x0:x1]
+    h, w = reg.shape[:2]
+    lum = reg.mean(-1)
+
+    # the sky behind: a wide median (the lettering is too thin to sway it), at quarter size
+    small = lum[::4, ::4]
+    sky = zoom(median_filter(small, size=15), (h / small.shape[0], w / small.shape[1]), order=1)[:h, :w]
+    lift = lum - sky
+    hue, sat, val = hsv(reg / 255)
+    # the lettering: cream and gold strokes standing out from the sky. The pink flowers and green
+    # leaves on the pillar beside it are bright too, so they are left out by their colour.
+    letter = (lift > 3.5) & (sat < 0.6) & ((hue < 65) | (hue > 325)) & (val > 0.55)
+    col = np.arange(w)[None, :] + x0                      # in the picture's own pixels
+    # the pillar's flowers: green leaves, and the pink blossoms right among them (the sky is pink
+    # too, so only pink near leaves counts), only at the right
+    leaves = (hue > 65) & (hue < 175) & (sat > 0.22) & (col > 860 * sx)
+    leaves = ndi.binary_opening(leaves, iterations=1)
+    blossom = (sat > 0.35) & ((hue > 300) | (hue < 15)) & (val > 0.8) & ndi.binary_dilation(leaves, iterations=22)
+    flower = ndi.binary_dilation(leaves | blossom, iterations=4)
+    letter = ndi.binary_opening(letter & ~flower, iterations=1)
+    # and the fine gold lines beside "and", too thin for the opening above: anything clearly
+    # brighter than the sky
+    letter |= (lift > 8) & ~flower
+    # the gilded pillar is gold too: drop any tall piece joined to the right edge (no letter is
+    # taller than 200 px)
+    lab, n = ndi.label(letter)
+    for i, sl in enumerate(ndi.find_objects(lab), 1):
+        if sl[1].stop >= w - 2 and sl[0].stop - sl[0].start > 200 * sy:
+            letter[lab == i] = False
+    # and stray specks of noise (a few pixels on their own)
+    lab, n = ndi.label(letter)
+    sizes = ndi.sum(letter, lab, range(1, n + 1))
+    letter &= np.isin(lab, np.flatnonzero(sizes >= 6) + 1)
+    # with its glow: the light around each stroke
+    mark = ndi.distance_transform_edt(~letter) < 24 * sx
+    mark = ndi.binary_closing(mark, iterations=4) & ~flower
+    # and the dark smoky haze painted behind the titles, which is taken away too: everything
+    # within a generous margin of the lettering
+    haze = ndi.distance_transform_edt(~letter) < 60 * sx
+    haze = ndi.binary_fill_holes(ndi.binary_closing(haze, iterations=12)) & ~flower
+    # by the pillar the only lettering is the end of "Krishna": leave its flowers above and below
+    row = np.arange(h)[:, None] + y0
+    pillar = (col > 860 * sx) & ((row < 735 * sy) | (row > 885 * sy))
+    mark &= ~pillar
+    haze &= ~pillar
+    # the plain sky, without the lettering or its haze: the open sky around it, spread smoothly
+    # inwards (from near to far: where little open sky is near, reach further out for it), with
+    # the picture's own fine grain so it doesn't look too clean
+    keep = (~haze).astype(np.float32)
+    fill = None
+    for sigma in (320, 160, 80, 40):
+        den = gaussian_filter(keep, sigma, mode="nearest")
+        est = np.stack([gaussian_filter(reg[..., c] * keep, sigma, mode="nearest") for c in range(3)], -1) \
+            / np.maximum(den, 1e-6)[..., None]
+        trust = np.clip(den / 0.2, 0, 1)[..., None]
+        fill = est if fill is None else trust * est + (1 - trust) * fill
+    grain = reg - np.stack([gaussian_filter(reg[..., c], 1.5) for c in range(3)], -1)
+    noise_sd = float(grain[~haze].std())
+    rng = np.random.default_rng(3)
+    fill += gaussian_filter(rng.standard_normal((h, w)), 0.6)[..., None] * noise_sd * 1.2
+    inside = np.clip(ndi.distance_transform_edt(haze) / 28.0, 0, 1)
+    inside = (inside * inside * (3 - 2 * inside))[..., None]
+    clean = reg * (1 - inside) + fill * inside
+
+    # the lettering's light, on black, added to the plain sky with a "screen" blend
+    # (255 - (255 - sky) * (1 - L)): it can only ever brighten, so the titles glow straight out of
+    # the sky with nothing dark around them, while they fade in and at rest
+    light = np.where(reg > clean, np.clip(1 - (255 - reg) / np.maximum(255 - clean, 1), 0, 1), 0)
+    light[~mark] = 0
+    a = light.max(-1)
+
+    plain = im.copy()
+    plain[y0:y1, x0:x1] = clean
+    Image.fromarray(np.clip(plain, 0, 255).astype(np.uint8)).save(
+        os.path.join(ASSETS, "invitation-plain.webp"), "WEBP", quality=94, method=6)
+
+    # split into lines at the gaps between their bright strokes (not their glow or shadow)
+    strokes = ((val > 0.86) & (sat < 0.35) & ((hue < 65) | (hue > 330)) & mark).sum(1)
+    rows = np.flatnonzero(strokes > 1)
+    breaks = np.flatnonzero(np.diff(rows) > 3)
+    starts = [rows[0]] + [rows[b + 1] for b in breaks]
+    ends = [rows[b] for b in breaks] + [rows[-1]]
+    bands = []
+    for s0, e0 in zip(starts, ends):
+        if bands and e0 - s0 < 15 * sy:                  # a sliver: part of the line above
+            bands[-1] = (bands[-1][0], e0)
+        else:
+            bands.append((s0, e0))
+    cuts = [0] + [int((bands[i][1] + bands[i + 1][0]) // 2) for i in range(len(bands) - 1)] + [h]
+    heights = [b[1] - b[0] for b in bands]
+    names = set(np.argsort(heights)[-2:].tolist())                          # the two tallest lines
+    layout, old = [], [f for f in os.listdir(ASSETS) if f.startswith("invitation-text-")]
+    for f in old:
+        os.remove(os.path.join(ASSETS, f))
+    for i in range(len(bands)):
+        t, b = cuts[i], cuts[i + 1]
+        ys, xs = np.nonzero(a[t:b] > 1 / 255)
+        if not len(ys):
+            continue
+        l, r = xs.min(), xs.max() + 1
+        name = f"invitation-text-{i + 1}.webp"
+        Image.fromarray(np.clip(light[t:b, l:r] * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(
+            os.path.join(ASSETS, name), "WEBP", quality=94, method=6)
+        layout.append({"file": name, "name": i in names,
+                       "x": round((x0 + l) / W, 5), "y": round((y0 + t) / H, 5),
+                       "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)})
+    json.dump({"lines": layout}, open(os.path.join(ASSETS, "invitation-text.json"), "w"), indent=1)
+
+    if preview:  # the plain sky | the lettering's light | the two together | the original
+        back = 255 - (255 - clean) * (1 - light)
+        err = np.abs(back - reg)[(light.max(-1) > 0)].max() if light.max() > 0 else 0
+        Image.fromarray(np.clip(np.concatenate([clean, light * 255, back, reg], 1), 0, 255).astype(np.uint8)).save(preview)
+        print("lines", len(layout), [(l["file"], l["name"]) for l in layout], "strokes rebuilt, max error", round(float(err), 2))
+    return layout
 
 
 def make_invitation_layers():
     im = Image.open(os.path.join(ASSETS, "invitation.webp")).convert("RGB")
     W, H = im.size
     rgb = np.asarray(im).astype(np.float32) / 255
+    # the page shows the lettering as separate, animated layers (make_invitation_text), so the
+    # softened picture is made from the picture without it
+    plain_path = os.path.join(ASSETS, "invitation-plain.webp")
+    plain = np.asarray(Image.open(plain_path).convert("RGB")).astype(np.float32) / 255 \
+        if os.path.exists(plain_path) else rgb
     hsv = np.asarray(im.convert("HSV")).astype(np.float32) / 255
     hue, sat, val = hsv[..., 0] * 360, hsv[..., 1], hsv[..., 2]
     g = ndi.gaussian_filter
@@ -195,8 +335,8 @@ def make_invitation_layers():
     sharp = text | ndi.binary_dilation(couple, iterations=8) | stone
     soften = 1.0 - g(sharp.astype(np.float32), 9)
     soften = np.clip(soften, 0, 1)[..., None]
-    blurred = np.stack([g(rgb[..., c], 2.4) for c in range(3)], -1)
-    depth = rgb * (1 - soften) + blurred * soften
+    blurred = np.stack([g(plain[..., c], 2.4) for c in range(3)], -1)
+    depth = plain * (1 - soften) + blurred * soften
     Image.fromarray((np.clip(depth, 0, 1) * 255 + 0.5).astype(np.uint8)).save(
         os.path.join(ASSETS, "invitation-depth.webp"), "WEBP", quality=92, method=6)
 
@@ -210,7 +350,7 @@ def make_invitation_layers():
     def sprite(name, box, blur, flip=False):
         """Blossoms cut organically (with the leaves right around them), fading away from the
         bottom corner they sit in, then thrown out of focus."""
-        x0, y0, x1, y1 = [int(v) for v in (box[0] * W / 944, box[1] * H / 1665, box[2] * W / 944, box[3] * H / 1665)]
+        x0, y0, x1, y1 = [int(v) for v in (box[0] * W / 1125, box[1] * H / 2000, box[2] * W / 1125, box[3] * H / 2000)]
         crop = rgb[y0:y1, x0:x1]
         b = bloom[y0:y1, x0:x1]
         near_bloom = ndi.binary_dilation(b, iterations=10)
@@ -237,8 +377,9 @@ def make_invitation_layers():
         Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), "RGBA").save(
             os.path.join(ASSETS, f"{name}.webp"), "WEBP", quality=88, method=6)
 
-    sprite("flowers-left", (0, 1330, 300, 1665), blur=6)
-    sprite("flowers-right", (10, 1290, 290, 1590), blur=6, flip=True)
+    # both from the flowering bush in the bottom-left corner (the right one mirrored)
+    sprite("flowers-left", (0, 1600, 420, 2000), blur=7)
+    sprite("flowers-right", (20, 1560, 340, 1900), blur=7, flip=True)
 
 
 def make_families_water(preview=None):
@@ -384,10 +525,12 @@ def make_festivities_motion(preview=None):
         halo = blur(ndi.binary_dilation(part, iterations=px(grow)).astype(np.float32), 3 * K)
         sway = np.maximum(sway, halo * reach)
     sway *= 1 - blur(lettering.astype(np.float32), 4 * K)
-    # the pillar's stone stays rigid: the flowers move over it, but it never bends
+    # the pillar's stone stays rigid: the flowers move over it, but it never bends. Only its solid
+    # surfaces count (the little glimpses of stone between flowers move with them, so the flowers
+    # never flicker against a still gap), with a soft edge so the motion fades out smoothly
     stone = box(960, 140, W, 1450) & (s < 0.32) & (v > 0.28) & ~bloom
-    stone = ndi.binary_opening(stone, iterations=2)
-    sway *= 1 - blur(ndi.binary_dilation(stone, iterations=px(2)).astype(np.float32), 2 * K)
+    stone = ndi.binary_opening(stone, iterations=px(5))
+    sway *= 1 - blur(ndi.binary_dilation(stone, iterations=px(1)).astype(np.float32), 6 * K)
 
     # --- the pool: below the steps, from Radha's skirt to the right edge and down to the bottom
     # (the upper step ends at y≈1698, the lower step at y≈1765, Krishna's dupatta at y≈1770)
@@ -435,6 +578,12 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["water"]:  # only the lotus page's water map
         make_families_water(os.environ.get("WATER_PREVIEW"))
         print("families-water.png", os.path.getsize(os.path.join(ASSETS, "families-water.png")))
+        sys.exit()
+    if sys.argv[1:] == ["invitation"]:  # only the invitation: lettering, softened copy, flowers
+        make_invitation_text()
+        make_invitation_layers()
+        for fn in ("invitation-plain.webp", "invitation-depth.webp", "flowers-left.webp", "flowers-right.webp"):
+            print(fn, os.path.getsize(os.path.join(ASSETS, fn)))
         sys.exit()
     if sys.argv[1:] == ["festivities"]:  # only the festivities page's motion map
         make_festivities_motion(os.environ.get("MOTION_PREVIEW"))

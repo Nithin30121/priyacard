@@ -16,6 +16,9 @@ import invitationUrl from '../assets/invitation.webp'
 import depthUrl from '../assets/invitation-depth.webp'
 import flowersLeftUrl from '../assets/flowers-left.webp'
 import flowersRightUrl from '../assets/flowers-right.webp'
+// The invitation's own lettering, lifted off the picture line by line so it can be animated
+// (made by scripts/make_textures.py; laid over the picture, it is exactly the original).
+import letteringLayout from '../assets/invitation-text.json'
 // The next page, reached by swiping up: the families and the invitation to the wedding.
 import familiesUrl from '../assets/families.webp'
 // where that page's water may move (made by scripts/make_textures.py)
@@ -31,21 +34,53 @@ import venueUrl from '../assets/venue.webp'
 import LivingPicture from './LivingPicture.jsx'
 import { NIGHT_BREEZE, POND } from '../gl/pictureShaders'
 
-// The night breeze on the festivities page: gusts that build and ease away (0 calm → 1 a gust),
-// one cycle every 13 seconds.
-const GUSTS = [0.35, 0.8, 0.5, 1, 0.45, 0.65, 0.25, 0.35]
-const GUST_CYCLE = { duration: 13, ease: 'easeInOut', repeat: Infinity }
+// The night breeze on the festivities page: gusts that build slowly and ease away (0 calm → 1 a
+// gust), one cycle every 20 seconds.
+const GUSTS = [0.35, 0.7, 0.5, 0.95, 0.55, 0.7, 0.3, 0.35]
+const GUST_CYCLE = { duration: 20, ease: 'easeInOut', repeat: Infinity }
 
 // Arrival (about 1 second, so the card is complete 2 seconds after the tap): the card floats
 // gently out of the mist and comes softly to rest.
 const SETTLE = { duration: 0.95, ease: [0.25, 0.6, 0.3, 1] }
 const SOFT_SETTLE = { duration: 0.8, ease: [0.25, 0.6, 0.3, 1] }
 
+// The lettering: "settle and glow". It arrives from close up and very slowly settles into place,
+// then a soft glow passes over each name in turn. It is only light, added to the plain sky
+// behind it, so it glows out of the sky with nothing dark around it.
+const LETTERING_FILES = import.meta.glob('../assets/invitation-text-*.webp', { eager: true, import: 'default' })
+const LETTERING = letteringLayout.lines.map((line) => ({
+  ...line,
+  src: LETTERING_FILES[`../assets/${line.file}`],
+  box: {
+    left: `${line.x * 100}%`,
+    top: `${line.y * 100}%`,
+    width: `${line.w * 100}%`,
+    height: `${line.h * 100}%`,
+  },
+}))
+// An energetic pull-in: each line snaps in from large to its place with a little bounce, one
+// after another in quick succession, then a glow sweeps over the names.
+const PULL_FROM = 1.7 // how large each line starts
+const PULL_DELAY = 0.35 // seconds after the card arrives
+const PULL_STAGGER = 0.12
+const PULL_SPRING = { type: 'spring', stiffness: 190, damping: 15, mass: 0.9 }
+const PULL_FADE = { duration: 0.45, ease: 'easeOut' }
+const LETTERING_SOFT = { duration: 1.2, delay: 0.3, ease: 'easeOut' }
+const GLOW_START = 1.7 // as the last line lands
+const GLOW = { duration: 1.8, times: [0, 0.4, 1], ease: 'easeInOut' }
+const GLOW_STAGGER = 0.35
+
 export { invitationUrl }
 /** Each page's artwork, in order (the page backdrop on desktop follows these). */
 export const pageArt = [invitationUrl, familiesUrl, festivitiesUrl, ceremonyUrl, venueUrl]
 /** Everything the card shows, so it can be decoded before the flight ends. */
-export const invitationAssets = [depthUrl, flowersLeftUrl, flowersRightUrl, ...pageArt]
+export const invitationAssets = [
+  depthUrl,
+  flowersLeftUrl,
+  flowersRightUrl,
+  ...LETTERING.map((l) => l.src),
+  ...pageArt,
+]
 
 /**
  * The destination: the wedding invitation artwork, shown whole, with a little more depth —
@@ -141,6 +176,45 @@ export default function Invitation({ onSettled, onPage }) {
               animate={{ opacity: 0 }}
               transition={{ duration: reduce ? 0.6 : 0.8, delay: reduce ? 0 : 0.08, ease: [0.4, 0, 0.3, 1] }}
             />
+            {/* the lettering, its light glowing out of the sky: each line pulls in from large */}
+            <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
+              {LETTERING.map((line, i) => (
+                <motion.img
+                  key={line.file}
+                  src={line.src}
+                  alt=""
+                  draggable="false"
+                  style={line.box}
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, scale: PULL_FROM }}
+                  animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1 }}
+                  transition={
+                    reduce
+                      ? LETTERING_SOFT
+                      : {
+                          scale: { ...PULL_SPRING, delay: PULL_DELAY + i * PULL_STAGGER },
+                          opacity: { ...PULL_FADE, delay: PULL_DELAY + i * PULL_STAGGER },
+                        }
+                  }
+                />
+              ))}
+            </div>
+            {/* then a soft glow passes over each name (light added over the picture) */}
+            {!reduce && (
+              <div className="invite__layer invite__lettering invite__glow" aria-hidden="true">
+                {LETTERING.filter((line) => line.name).map((line, i) => (
+                  <motion.img
+                    key={line.file}
+                    src={line.src}
+                    alt=""
+                    draggable="false"
+                    style={line.box}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: [0, 0.95, 0] }}
+                    transition={{ ...GLOW, delay: GLOW_START + i * GLOW_STAGGER }}
+                  />
+                ))}
+              </div>
+            )}
           </motion.div>
         </motion.div>
         <motion.div className="invite__shade" style={{ opacity: invite.shade }} aria-hidden="true" />
@@ -165,7 +239,7 @@ export default function Invitation({ onSettled, onPage }) {
               key="next"
               className="hint hint--next"
               initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0, transition: { delay: 1, duration: 0.9 } }}
+              animate={{ opacity: 1, y: 0, transition: { delay: reduce ? 1 : 3.4, duration: 0.9 } }}
               exit={{ opacity: 0, transition: { duration: 0.3 } }}
               aria-hidden="true"
             >

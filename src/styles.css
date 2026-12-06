@@ -359,8 +359,8 @@ body {
 }
 
 .invite__page {
-  /* the artwork's own proportions */
-  --ar: 944 / 1665;
+  /* the artwork's own proportions (the invitation is phone-shaped, 9:16) */
+  --ar: 1125 / 2000;
   position: relative;
   height: 100cqh;
   overflow: hidden;
@@ -492,6 +492,37 @@ body {
   mask-image: radial-gradient(140% 110% at 100% 0%, #000 0%, rgba(0, 0, 0, 0.75) 45%, transparent 95%),
     radial-gradient(38% 19% at 48% 33%, transparent 35%, #000 100%);
   mask-composite: intersect;
+}
+
+/* the invitation's lettering, line by line, placed exactly where it was in the picture */
+.invite__lettering {
+  position: relative;
+}
+
+.invite__lettering img {
+  position: absolute;
+  display: block;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* while the lines pull in they overlap: each adds its light to the others (its black adds
+   nothing), so no line ever hides another */
+.invite__lettering--light img {
+  mix-blend-mode: screen;
+}
+
+/* the lettering is light added to the sky ("screen": it can only brighten, so it glows out of
+   the sky as it appears, never leaving anything dark around it) */
+.invite__lettering--light,
+.invite__glow {
+  mix-blend-mode: screen;
+}
+
+/* the glow that passes over the names: a soft, brightened copy of their light */
+
+.invite__glow img {
+  filter: blur(7px) brightness(1.8) saturate(0.8);
 }
 
 /* out-of-focus flowers close to us, tucked into the bottom corners */

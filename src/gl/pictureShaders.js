@@ -110,15 +110,13 @@ void main() {
   vec3 m = texture2D(uMap, vUv).rgb;
   float wind = uWind;
 
-  // --- flowers and leaves in the breeze, blowing from the left: a lean that grows with each
-  // gust, and a sway that travels across the picture so neighbouring sprigs move a little out
-  // of step, with petals and leaves trembling on top
-  float phase = p.x * 5.0 + p.y * 3.0 + noise(p * 3.0) * 2.5;
-  float sway = sin(t * 1.3 - phase) * 0.65 + sin(t * 2.2 - phase * 1.6 + 1.3) * 0.3;
-  vec2 lean = vec2(1.0, 0.3) * (wind * 0.7 + sway * (0.35 + 0.65 * wind));
-  vec2 flutter = vec2(noise(p * 24.0 + vec2(t * 1.7, t * 0.9)),
-                      noise(p * 24.0 + vec2(7.0 - t * 1.4, t * 1.2))) - 0.5;
-  vec2 shift = m.g * (lean * 0.009 + flutter * 0.0034 * (0.6 + wind));
+  // --- flowers and leaves in the breeze, blowing from the left. Each spray moves as one piece,
+  // never wobbling within itself: a lean that grows with each gust and a slow, even sway that
+  // passes across the vines as a long, gentle wave, the tips moving most (the map's g)
+  float phase = dot(p, vec2(2.6, 1.6));
+  float sway = sin(t * 1.15 - phase) * 0.72 + sin(t * 0.62 - phase * 0.5 + 1.3) * 0.28;
+  vec2 lean = vec2(1.0, 0.22) * (wind * 0.75 + sway * (0.4 + 0.6 * wind));
+  vec2 shift = m.g * lean * 0.0088;
 
   // --- the pool: soft rows of ripples that make the moonlight's reflection shimmer; the
   // breeze ruffles it a little more
