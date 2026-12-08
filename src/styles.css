@@ -331,8 +331,9 @@ body {
 
 /* ---------- Invitation ---------- */
 
-/* The invitation pages, one above the other: swipe up to turn to the next. Each page snaps
-   neatly into place. */
+/* The invitation pages, one above the other: swipe up to turn to the next, which slides up over
+   the one before (each page is pinned at the top once reached). Each page snaps neatly into
+   place, at the resting places marked by .invite__stop. */
 .invite {
   position: absolute;
   inset: 0;
@@ -361,10 +362,25 @@ body {
 .invite__page {
   /* the artwork's own proportions (the invitation is phone-shaped, 9:16) */
   --ar: 1125 / 2000;
-  position: relative;
+  position: sticky;
+  top: 0;
   height: 100cqh;
   overflow: hidden;
   isolation: isolate;
+}
+
+/* a page lying a page or more under the one in view, fully covered: not drawn at all */
+.invite__page--buried {
+  visibility: hidden;
+}
+
+/* where a swipe comes to rest: the top of each page (set by the page) */
+.invite__stop {
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 100cqh;
+  pointer-events: none;
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
@@ -433,6 +449,8 @@ body {
   display: grid;
   place-items: center;
   transform-origin: 50% 55%;
+  /* eased in size and brightness as the page arrives: kept on its own layer so that is cheap */
+  will-change: transform, opacity;
 }
 
 /* the whole artwork, never cropped: as large as the screen allows at its own proportions,

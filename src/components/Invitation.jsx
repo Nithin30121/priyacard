@@ -169,6 +169,9 @@ const CEREMONY_UNVEIL = [
 // couple and, nearest of all, the lotus. Each lags behind as the page arrives and runs ahead as it
 // leaves (by these shares of the picture's height), then springs into its place once the page
 // has settled.
+// the five pages, by number: each has a resting place for a swipe
+const PAGE_STOPS = [0, 1, 2, 3, 4]
+
 const POP = { arch: [5, -3], water: [9, -6], couple: [13, -9], lotus: [20, -14] }
 const POP_SPRING = { stiffness: 140, damping: 16, mass: 1 }
 
@@ -265,6 +268,11 @@ export default function Invitation({ onSettled, onPage }) {
   const [familiesShown, setFamiliesShown] = useState(false)
   // the same for the ceremony page's wording, which is unveiled on each arrival
   const [ceremonyShown, setCeremonyShown] = useState(false)
+  // how many pages lie fully covered, a page or more under the one in view: those are not drawn
+  // at all (the page just under stays drawn, ready to be uncovered by a swipe back)
+  const [buried, setBuried] = useState(0)
+  const turned = (i, extra) =>
+    ['invite__page', extra, buried > i && 'invite__page--buried'].filter(Boolean).join(' ')
 
   // touching the pond on the lotus page: rings spread from the spot. A tap or click makes a full
   // ripple; dragging makes smaller ones along the way; on a computer the mouse just passing over
@@ -347,6 +355,7 @@ export default function Invitation({ onSettled, onPage }) {
   const at = useTransform(scrollY, (y) => y / Math.max(1, scrollRef.current?.clientHeight || 1))
   useMotionValueEvent(at, 'change', (v) => {
     if (v > 0.03) setScrolled(true)
+    setBuried(Math.max(0, Math.ceil(v - 1.05)))
     setLotusInView(v > 0.001 && v < 1.999)
     setInviteInView(v < 0.999)
     setFestivitiesInView(v > 1.001 && v < 2.999)
@@ -362,9 +371,10 @@ export default function Invitation({ onSettled, onPage }) {
     }
   })
 
-  // Depth while turning each page: the page being left falls behind more slowly (the first
-  // page's near flowers keep pace with the finger) and dims a little; the page arriving eases
-  // from slightly close up into place as it rises.
+  // Depth while turning each page: the page being left stays pinned where it is and dims a
+  // little as the next one slides up over it (the first page's near flowers keep pace with the
+  // finger); the page arriving eases from slightly close up into place as it rises. The pinning
+  // is the browser's own (position: sticky), so the pages move exactly with the finger.
   const invite = usePageDepth(at, 0, reduce)
   const lotus = usePageDepth(at, 1, reduce)
   const festivities = usePageDepth(at, 2, reduce)
@@ -387,8 +397,8 @@ export default function Invitation({ onSettled, onPage }) {
       aria-label="Wedding invitation"
       tabIndex={0}
     >
-      <section className="invite__page" role="img" aria-label="The Wedding of Priyanka and Vamshi Krishna">
-        <motion.div className="invite__depth" style={{ y: invite.y }}>
+      <section className={turned(0)} role="img" aria-label="The Wedding of Priyanka and Vamshi Krishna">
+        <div className="invite__depth">
           {/* the slow camera drift over the whole scene; none for reduced motion */}
           <motion.div
             className="invite__drift"
@@ -480,7 +490,7 @@ export default function Invitation({ onSettled, onPage }) {
               )}
             </motion.div>
           </motion.div>
-        </motion.div>
+        </div>
         <motion.div className="invite__shade" style={{ opacity: invite.shade }} aria-hidden="true" />
 
         {/* petals drifting down through the scene, behind the flowers nearest to us */}
@@ -489,20 +499,6 @@ export default function Invitation({ onSettled, onPage }) {
             <PetalFall className="invite__petals" active={inviteInView} />
           </motion.div>
         )}
-
-        {/* out-of-focus flowers right in front of us; being nearer, they glide a little further
-            than the card as we arrive */}
-        <motion.div
-          className="invite__foreground"
-          style={{ x: nearX, y: nearY }}
-          initial={{ scale: reduce ? 1.03 : 1.25 }}
-          animate={{ scale: 1 }}
-          transition={reduce ? SOFT_SETTLE : SETTLE}
-          aria-hidden="true"
-        >
-          <img className="invite__near invite__near--left" src={flowersLeftUrl} alt="" draggable="false" />
-          <img className="invite__near invite__near--right" src={flowersRightUrl} alt="" draggable="false" />
-        </motion.div>
 
         {/* a quiet cue that there is more below, gone once the page has been turned */}
         <AnimatePresence>
@@ -531,14 +527,29 @@ export default function Invitation({ onSettled, onPage }) {
         />
       </section>
 
+      {/* out-of-focus flowers right in front of us; being nearer, they glide a little further
+          than the card as we arrive. Not pinned with the first page: they keep pace with the
+          finger, riding up just above the next page as it covers the first. */}
+      <motion.div
+        className="invite__foreground"
+        style={{ x: nearX, y: nearY }}
+        initial={{ scale: reduce ? 1.03 : 1.25 }}
+        animate={{ scale: 1 }}
+        transition={reduce ? SOFT_SETTLE : SETTLE}
+        aria-hidden="true"
+      >
+        <img className="invite__near invite__near--left" src={flowersLeftUrl} alt="" draggable="false" />
+        <img className="invite__near invite__near--right" src={flowersRightUrl} alt="" draggable="false" />
+      </motion.div>
+
       <section
-        className="invite__page invite__page--families"
+        className={turned(1, 'invite__page--families')}
         role="img"
         aria-label="Son of Tony and Pepper. Daughter of Thor and Alex. We joyfully invite you to the Wedding."
         onPointerDown={reduce ? undefined : onPondDown}
         onPointerMove={reduce ? undefined : onPondMove}
       >
-        <motion.div className="invite__depth" style={{ y: lotus.y }}>
+        <div className="invite__depth">
           <div className="invite__fill" style={{ backgroundImage: `url(${familiesPlainUrl})` }} aria-hidden="true" />
           <motion.div className="invite__frame" style={{ scale: lotus.scale, opacity: lotus.opacity }}>
             <img className="invite__art" src={familiesPlainUrl} alt="" draggable="false" />
@@ -593,16 +604,16 @@ export default function Invitation({ onSettled, onPage }) {
             {/* petals coming down onto the pond, each with a ring where it lands */}
             {!reduce && <PondPetals className="invite__petals" active={lotusInView} onLand={landPetal} />}
           </motion.div>
-        </motion.div>
+        </div>
         <motion.div className="invite__shade" style={{ opacity: lotus.shade }} aria-hidden="true" />
       </section>
 
       <section
-        className="invite__page invite__page--festivities"
+        className={turned(2, 'invite__page--festivities')}
         role="img"
         aria-label="Wedding Festivities. Haldi: 15 May 2027, 10:00 AM. Mehendi: 15 May 2027, 4:00 PM. Sangeet: 15 May 2027, 7:00 PM. Wedding: 16 May 2027, 3:00 PM."
       >
-        <motion.div className="invite__depth" style={{ y: festivities.y }}>
+        <div className="invite__depth">
           <div className="invite__fill" style={{ backgroundImage: `url(${festivitiesUrl})` }} aria-hidden="true" />
           <motion.div className="invite__frame" style={{ scale: festivities.scale, opacity: festivities.opacity }}>
             <img className="invite__art" src={festivitiesUrl} alt="" draggable="false" />
@@ -619,16 +630,16 @@ export default function Invitation({ onSettled, onPage }) {
               />
             )}
           </motion.div>
-        </motion.div>
+        </div>
         <motion.div className="invite__shade" style={{ opacity: festivities.shade }} aria-hidden="true" />
       </section>
 
       <section
-        className="invite__page invite__page--ceremony"
+        className={turned(3, 'invite__page--ceremony')}
         role="img"
         aria-label="The Wedding Ceremony. We request the honour of your gracious presence as we tie the knot. Sunday, 16 May 2027, 3:00 PM."
       >
-        <motion.div className="invite__depth" style={{ y: ceremony.y }}>
+        <div className="invite__depth">
           <div className="invite__fill" style={{ backgroundImage: `url(${ceremonyUrl})` }} aria-hidden="true" />
           <motion.div className="invite__frame" style={{ scale: ceremony.scale, opacity: ceremony.opacity }}>
             <img className="invite__art" src={ceremonyBackdropUrl} alt="" draggable="false" />
@@ -688,7 +699,7 @@ export default function Invitation({ onSettled, onPage }) {
             {/* tiny specks of golden light rising through the arch around the couple */}
             {!reduce && <RisingSparkles className="invite__petals invite__sparkles" active={ceremonyInView} />}
           </motion.div>
-        </motion.div>
+        </div>
         <motion.div className="invite__shade" style={{ opacity: ceremony.shade }} aria-hidden="true" />
       </section>
 
@@ -702,15 +713,16 @@ export default function Invitation({ onSettled, onPage }) {
           <img className="invite__art" src={venueUrl} alt="" draggable="false" />
         </motion.div>
       </section>
+
+      {/* where a swipe comes to rest: the top of each page (the pages themselves are pinned, so
+          they cannot mark it) */}
+      {PAGE_STOPS.map((i) => (
+        <div key={i} className="invite__stop" style={{ top: `${i * 100}cqh` }} aria-hidden="true" />
+      ))}
     </div>
   )
 }
 
-/**
- * The scroll-linked depth of page `i`, given `at` (how many pages down we are). Arriving (from
- * i-1 to i) its artwork eases from slightly close up into place; leaving (from i to i+1) it
- * slides behind more slowly than the finger and dims a little.
- */
 /** One layer of a page built up from layers, moving at its own speed as page `page` comes and
  *  goes (see POP), and still for reduced motion. `children`, if any, are shown in place of the
  *  layer's picture (the same picture in pieces). */
@@ -728,11 +740,16 @@ function PopLayer({ layer, at, page, reduce, children }) {
   )
 }
 
+/**
+ * The scroll-linked depth of page `i`, given `at` (how many pages down we are). Arriving (from
+ * i-1 to i) its artwork eases from slightly close up into place; leaving (from i to i+1) it
+ * stays pinned and dims a little as the next page covers it. Only scale and opacity are set
+ * here: where the pages are is left entirely to the browser's own scrolling.
+ */
 function usePageDepth(at, i, reduce) {
   return {
     scale: useTransform(at, [i - 1, i], [reduce ? 1 : 1.06, 1]),
     opacity: useTransform(at, [i - 1, i - 0.15], [reduce ? 1 : 0.4, 1]),
-    y: useTransform(at, [i, i + 1], ['0%', reduce ? '0%' : '36%']),
     shade: useTransform(at, [i, i + 1], [0, reduce ? 0 : 0.4]),
   }
 }
