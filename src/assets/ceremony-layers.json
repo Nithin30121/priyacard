@@ -1,0 +1,36 @@
+{
+ "layers": [
+  {
+   "name": "arch",
+   "file": "ceremony-arch.webp",
+   "x": 0.0,
+   "y": 0.0,
+   "w": 1.0,
+   "h": 0.8925
+  },
+  {
+   "name": "water",
+   "file": "ceremony-water.webp",
+   "x": 0.0,
+   "y": 0.8295,
+   "w": 1.0,
+   "h": 0.1705
+  },
+  {
+   "name": "lotus",
+   "file": "ceremony-lotus.webp",
+   "x": 0.0,
+   "y": 0.8515,
+   "w": 1.0,
+   "h": 0.1415
+  },
+  {
+   "name": "couple",
+   "file": "ceremony-couple.webp",
+   "x": 0.10933,
+   "y": 0.4535,
+   "w": 0.86756,
+   "h": 0.445
+  }
+ ]
+}

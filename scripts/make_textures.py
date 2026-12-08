@@ -15,7 +15,7 @@ Run from the project root:  python3 scripts/make_textures.py   (needs numpy, sci
 import json
 import os
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageDraw
 from scipy import ndimage as ndi
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -766,10 +766,359 @@ def make_festivities_motion(preview=None):
         Image.fromarray(p.astype(np.uint8)).save(preview)
 
 
+# ---------------------------------------------------------------------------------------------
+# The ceremony page, built from layers so each part can move on its own: the backdrop, the arch,
+# the water, the lotus flowers and the couple (made by hand from its picture, ceremony.webp),
+# with the wording lifted off the picture as light.
+
+CEREMONY_LAYERS = ("arch", "water", "lotus", "couple")  # back to front, over the backdrop
+
+
+def smooth_fill(img, known, q=4):
+    """`img` (H x W x 3, 0-255) with the points where `known` is 0 filled in smoothly from the
+    known ones around them (worked at 1/q of the size: broad strokes first, finer where known
+    points are near)"""
+    H, W, _ = img.shape
+    def small(a):
+        return np.asarray(Image.fromarray(a.astype(np.float32)).resize((W // q, H // q), Image.BOX), np.float32)
+    k = small(known)
+    num = np.stack([small(img[..., c] * known) for c in range(3)], -1)
+    est = None
+    for sigma in (64, 32, 16, 8, 4, 2, 1):
+        den = ndi.gaussian_filter(k, sigma)
+        e = np.stack([ndi.gaussian_filter(num[..., c], sigma) for c in range(3)], -1) / np.maximum(den, 1e-5)[..., None]
+        if est is None:
+            est = e
+        else:
+            w = np.clip(den / 0.5, 0, 1)[..., None]
+            est = est * (1 - w) + e * w
+    fill = np.stack([np.asarray(Image.fromarray(est[..., c]).resize((W, H), Image.BILINEAR)) for c in range(3)], -1)
+    keep = (ndi.gaussian_filter(known.astype(np.float32), 1.5) * known)[..., None]
+    return img * keep + fill * (1 - keep)
+
+
+# the lily pads under the two large lotus in the ceremony picture (pixels, by eye)
+CEREMONY_PADS = (
+    [(1, 1931), (17, 1927), (43, 1928), (67, 1932), (133, 1928), (187, 1934), (213, 1933),
+     (240, 1936), (257, 1943), (255, 1951), (233, 1957), (200, 1962), (153, 1966), (110, 1966),
+     (67, 1962), (37, 1956), (15, 1947), (3, 1939)],
+    [(865, 1964), (882, 1957), (915, 1954), (948, 1955), (1005, 1951), (1092, 1950), (1115, 1947),
+     (1125, 1948), (1125, 1968), (1098, 1972), (1038, 1980), (955, 1981), (905, 1978), (878, 1973)],
+)
+
+
+def make_ceremony_layers(src):
+    """Makes the ceremony page's layers from hand-made ones in the folder `src` (arch.webp,
+    water.webp, couple.webp: each 1125 x 2000 with transparency, laid exactly over ceremony.webp),
+    as ceremony-<name>.webp, trimmed to what each shows, and records where each sits in
+    ceremony-layers.json (fractions of the picture), back to front. The arch and the couple are
+    used as they are. The water and the lotus flowers on it are taken from the picture itself
+    (the hand-made ones differ from it): the lotus flowers, lily pads and petals as a layer of
+    their own, and the water (where the hand-made water is) with them, and the couple's feet,
+    taken out and filled in from the water around."""
+    ref = np.asarray(Image.open(os.path.join(ASSETS, "ceremony.webp")).convert("RGB")).astype(np.float32)
+    H, W, _ = ref.shape
+    given = {n: np.asarray(Image.open(os.path.join(src, n + ".webp")).convert("RGBA")) for n in ("arch", "water", "couple")}
+    couple = ndi.binary_dilation(given["couple"][..., 3] > 5, iterations=4)
+    h, s_, v = hsv(ref / 255)
+    yy = np.mgrid[0:H, 0:W][0]
+    on_water = (given["water"][..., 3] > 128) & (yy > 1650)
+    # lotus flowers: their bright pale pink (the light and the flowers reflected in the water are
+    # dimmer), grown out into the deeper pink of their petals and their golden hearts, but not
+    # below the flower's own lowest bright pink (what lies under a flower is its reflection, which
+    # stays with the water); the two large lotus in the bottom corners all the way down to their
+    # pads
+    xx = np.mgrid[0:H, 0:W][1]
+    on_water &= yy < 1984
+    R, G, B = ref[..., 0], ref[..., 1], ref[..., 2]
+    rose = (B > G - 6) & (R > G + 12)                                 # pink to white, never golden
+    seed = rose & (s_ > 0.15) & (v > 0.8) & on_water & ~couple
+    seed = ndi.binary_opening(seed, iterations=1)
+    lab, n = ndi.label(seed)
+    sizes = ndi.sum(seed, lab, range(1, n + 1))
+    seed = np.isin(lab, np.flatnonzero(sizes >= 8) + 1)
+    lab, n = ndi.label(seed)
+    lowest = np.zeros(n + 1)
+    lowest[1:] = ndi.maximum(yy, lab, range(1, n + 1))
+    top = np.zeros(n + 1)
+    top[1:] = ndi.minimum(yy, lab, range(1, n + 1))
+    near = ndi.distance_transform_edt(~seed, return_distances=False, return_indices=True)
+    owner = lab[near[0], near[1]]
+    tint = (rose & (s_ > 0.08) & (v > 0.45)) | ((h >= 25) & (h < 60) & (s_ > 0.35) & (v > 0.7))
+    flowers = ndi.binary_propagation(seed, mask=(seed | tint) & ndi.binary_dilation(seed, iterations=6)
+                                     & on_water & ~couple)
+    flowers &= yy <= lowest[owner] + 1 + 0.1 * (lowest[owner] - top[owner])
+    corners = (yy > 1840) & ((xx < 300) | (xx > 840))
+    big = seed & corners & np.isin(lab, np.flatnonzero(lowest - top > 40))
+    big = ndi.binary_propagation(big, mask=rose & (s_ > 0.25) & (v > 0.45) & corners & on_water
+                                 & (yy >= top[owner] - 2) & ndi.binary_dilation(big, iterations=40))
+    flowers = ndi.binary_fill_holes(ndi.binary_closing(flowers | big, iterations=2))
+    # and the small flowers' golden hearts, which can open onto the water below the petals: what
+    # is bright between each small flower's left and right edges, row by row
+    lab_f, _ = ndi.label(flowers)
+    for k, sl in enumerate(ndi.find_objects(lab_f)):
+        mine = lab_f[sl] == k + 1
+        if mine.shape[0] > 45:
+            continue
+        any_ = mine.any(1)
+        left = np.where(any_, np.argmax(mine, 1), mine.shape[1])
+        right = np.where(any_, mine.shape[1] - 1 - np.argmax(mine[:, ::-1], 1), -1)
+        cols = np.arange(mine.shape[1])[None, :]
+        span = (cols >= left[:, None]) & (cols <= right[:, None])
+        flowers[sl] |= span & (v[sl] > 0.5) & on_water[sl] & ~couple[sl]
+    flowers = ndi.binary_fill_holes(flowers)
+    # the lily pads under the two large lotus in the bottom corners: drawn by hand, being too
+    # close in colour to the water and the bank to be told from them
+    pads = Image.new("L", (W, H), 0)
+    draw = ImageDraw.Draw(pads)
+    for poly in CEREMONY_PADS:
+        draw.polygon(poly, fill=255)
+    pads = np.asarray(pads) > 127
+    lotus = ndi.binary_fill_holes(flowers | pads)
+    soft = np.clip(ndi.gaussian_filter(ndi.binary_dilation(lotus, iterations=1).astype(np.float32), 0.8), 0, 1)
+    made = {
+        "arch": given["arch"],
+        "couple": given["couple"],
+        "lotus": np.dstack([ref, soft * 255]).astype(np.float32),
+        # the water: the picture's own, except where the lotus and the couple hide it (only just
+        # where the couple is, so the dark water and shadow right under their feet and hem stay)
+        "water": np.dstack([smooth_fill(ref, ((given["water"][..., 3] > 230)
+                                              & ~ndi.binary_dilation(lotus, iterations=3)
+                                              & ~(given["couple"][..., 3] > 80)).astype(np.float32)),
+                            given["water"][..., 3]]),
+    }
+    layout = []
+    for name in CEREMONY_LAYERS:
+        im = Image.fromarray(np.clip(made[name] + 0.5, 0, 255).astype(np.uint8), "RGBA")
+        ys, xs = np.nonzero(np.asarray(im)[..., 3] > 2)
+        l, t, r, b = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        fn = f"ceremony-{name}.webp"
+        im.crop((l, t, r, b)).save(os.path.join(ASSETS, fn), "WEBP", quality=92, method=6)
+        layout.append({"name": name, "file": fn, "x": round(l / W, 5), "y": round(t / H, 5),
+                       "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)})
+        print(fn, r - l, "x", b - t, os.path.getsize(os.path.join(ASSETS, fn)))
+    json.dump({"layers": layout}, open(os.path.join(ASSETS, "ceremony-layers.json"), "w"), indent=1)
+
+
+def ceremony_layer(name, W=1125, H=2000):
+    """one of the ceremony page's layers, in place over the whole picture (RGBA, 0-1)"""
+    lay = next(l for l in json.load(open(os.path.join(ASSETS, "ceremony-layers.json")))["layers"]
+               if l["name"] == name)
+    full = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    full.paste(Image.open(os.path.join(ASSETS, lay["file"])).convert("RGBA"),
+               (round(lay["x"] * W), round(lay["y"] * H)))
+    return np.asarray(full).astype(np.float32) / 255
+
+
+# the wording on the ceremony picture: the feather and title, the request, the date
+CEREMONY_WORDING = (170, 70, 960, 902)  # left, top, right, bottom (pixels)
+
+
+def ceremony_wording(ref):
+    """How much brighter than the backdrop around it each point of the ceremony picture's wording
+    is (its letters' light), and where the letters and their glow are."""
+    x0, y0, x1, y1 = CEREMONY_WORDING
+    H, W = ref.shape[:2]
+    lum = ref[y0:y1, x0:x1].mean(-1)
+    lift = lum - ndi.median_filter(lum, size=41)
+    others = np.zeros((H, W), bool)                                       # the arch, the couple
+    for name in ("arch", "couple"):
+        others |= ndi.binary_dilation(ceremony_layer(name, W, H)[..., 3] > 0.02, iterations=6)
+    others = others[y0:y1, x0:x1]
+    letter = ndi.binary_opening(lift > 14, iterations=1) & ~others
+    lab, n = ndi.label(letter)
+    sizes = ndi.sum(letter, lab, range(1, n + 1))
+    letter &= np.isin(lab, np.flatnonzero(sizes >= 8) + 1)             # not stray grain
+    # and the faint ends of fine lines, wherever they run on from a letter or ornament
+    letter = ndi.binary_propagation(letter, mask=(lift > 5) & ~others)
+    mark = np.zeros(ref.shape[:2], bool)
+    mark[y0:y1, x0:x1] = ndi.distance_transform_edt(~letter) < 18
+    full_lift = np.zeros(ref.shape[:2], np.float32)
+    full_lift[y0:y1, x0:x1] = lift
+    return full_lift, mark
+
+
+def make_ceremony_backdrop(preview=None):
+    """ceremony-backdrop.webp: the ceremony picture with everything in front of its backdrop taken
+    away (the arch, the water, the lotus flowers, the couple and the wording), what they hid
+    filled in smoothly from the backdrop around them, so the layers can move over it."""
+    ref = np.asarray(Image.open(os.path.join(ASSETS, "ceremony.webp")).convert("RGB")).astype(np.float32)
+    H, W, _ = ref.shape
+    hidden = ndi.binary_dilation(ceremony_wording(ref)[1], iterations=3)
+    for name, margin in (("arch", 4), ("water", 3), ("lotus", 3), ("couple", 12)):
+        hidden |= ndi.binary_dilation(ceremony_layer(name, W, H)[..., 3] > 0.02, iterations=margin)
+    back = smooth_fill(ref, (~hidden).astype(np.float32))
+    Image.fromarray(np.clip(back + 0.5, 0, 255).astype(np.uint8)).save(
+        os.path.join(ASSETS, "ceremony-backdrop.webp"), "WEBP", quality=90, method=6)
+    print("ceremony-backdrop.webp", os.path.getsize(os.path.join(ASSETS, "ceremony-backdrop.webp")))
+    if preview:
+        Image.fromarray(np.clip(back, 0, 255).astype(np.uint8)).resize((W // 2, H // 2)).save(preview)
+    return back
+
+
+# where the feather and the title end and the ornaments beneath them begin (pixels)
+CEREMONY_TEXT_CUTS = (208, 478)
+
+
+def make_ceremony_text(preview=None):
+    """The ceremony picture's wording lifted off as light, piece by piece, so the card can lay it
+    over the backdrop and animate it (as on the lotus page):
+      ceremony-text-N.webp   each piece's light, on black (added with a "screen" blend)
+      ceremony-text.json     where each sits, as fractions of the picture, top to bottom
+    The pieces are its rows (the feather, the title, each line of the request, the ornaments;
+    the ornaments under the feather and the title apart from them) and, in the row with the
+    date, its three parts: the day, the date, the time."""
+    ref = np.asarray(Image.open(os.path.join(ASSETS, "ceremony.webp")).convert("RGB")).astype(np.float32)
+    bg = np.asarray(Image.open(os.path.join(ASSETS, "ceremony-backdrop.webp")).convert("RGB")).astype(np.float32)
+    H, W, _ = ref.shape
+    lift, mark = ceremony_wording(ref)
+    light = np.where(ref > bg, np.clip(1 - (255 - ref) / np.maximum(255 - bg, 1), 0, 1), 0)
+    light[~mark] = 0
+    x0, y0, x1, y1 = CEREMONY_WORDING
+    # rows, at the gaps between their bright strokes
+    strokes = (lift[y0:y1, x0:x1] > 40).sum(1)
+    rows = np.flatnonzero(strokes > 1)
+    breaks = np.flatnonzero(np.diff(rows) > 3)
+    starts = [rows[0]] + [rows[b + 1] for b in breaks]
+    ends = [rows[b] for b in breaks] + [rows[-1]]
+    bands = []
+    for s0, e0 in zip(starts, ends):
+        if bands and e0 - s0 < 12:
+            bands[-1] = (bands[-1][0], e0)
+        else:
+            bands.append((s0, e0))
+    cuts = [0] + [int((bands[i][1] + bands[i + 1][0]) // 2) for i in range(len(bands) - 1)] + [y1 - y0]
+    pieces = []
+    for i in range(len(bands)):
+        t, b = y0 + cuts[i], y0 + cuts[i + 1]
+        if t < 770 < b:   # the date row: the day | the date | the time
+            pieces += [(t, b, 0, 468), (t, b, 468, 662), (t, b, 662, W)]
+            continue
+        # the feather and the title, each apart from the small ornament beneath it
+        for c in CEREMONY_TEXT_CUTS:
+            if t < c < b:
+                pieces.append((t, c, 0, W))
+                t = c
+        pieces.append((t, b, 0, W))
+    for f in [f for f in os.listdir(ASSETS) if f.startswith("ceremony-text-")]:
+        os.remove(os.path.join(ASSETS, f))
+    layout = []
+    for t, b, l0, r0 in pieces:
+        ys, xs = np.nonzero(light[t:b, l0:r0].max(-1) > 1 / 255)
+        if not len(ys):
+            continue
+        l, r = l0 + xs.min(), l0 + xs.max() + 1
+        name = f"ceremony-text-{len(layout) + 1}.webp"
+        Image.fromarray(np.clip(light[t:b, l:r] * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(
+            os.path.join(ASSETS, name), "WEBP", quality=94, method=6)
+        layout.append({"file": name, "x": round(l / W, 5), "y": round(t / H, 5),
+                       "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)})
+    json.dump({"lines": layout}, open(os.path.join(ASSETS, "ceremony-text.json"), "w"), indent=1)
+    print("pieces", len(layout), [(round(l["y"] * H), round(l["x"] * W), round(l["w"] * W)) for l in layout])
+    if preview:  # everything put back together | the picture
+        out = bg.copy() / 255
+        for name in CEREMONY_LAYERS:
+            lay = ceremony_layer(name, W, H)
+            out = out * (1 - lay[..., 3:]) + lay[..., :3] * lay[..., 3:]
+        out = 1 - (1 - out) * (1 - light)
+        print("rebuilt vs the picture, mean difference", round(float(np.abs(out * 255 - ref).mean()), 2),
+              "in the wording", round(float(np.abs(out * 255 - ref)[y0:y1, x0:x1].mean()), 2))
+        Image.fromarray(np.clip(np.concatenate([out * 255, ref], 1), 0, 255).astype(np.uint8)).resize((W, H // 2)).save(preview)
+    return layout
+
+
+def make_ceremony_lotus():
+    """Cuts the ceremony page's lotus layer (ceremony-lotus.webp) into its single flowers, so each
+    can float on its own: ceremony-lotus-N.webp, far to near (so nearer ones are drawn over
+    farther ones), and where each sits in ceremony-lotus.json (fractions of the picture). The two
+    large lotus come with their lily pads; the small lotus touching the left pad is a flower of its
+    own."""
+    W, H = 1125, 2000
+    lotus = ceremony_layer("lotus", W, H)
+    alpha = lotus[..., 3] > 0.02
+    lab, n = ndi.label(ndi.binary_dilation(alpha, iterations=3))
+    lab = lab * alpha
+    pad = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(pad).polygon(CEREMONY_PADS[0], fill=255)
+    yy, xx = np.mgrid[0:H, 0:W]
+    beside = alpha & (xx >= 228) & (yy >= 1944) & ~ndi.binary_dilation(np.asarray(pad) > 127, iterations=2)
+    big_left = lab[1960, 60]
+    lab[beside & (lab == big_left)] = n + 1
+    pieces = []
+    for i, sl in enumerate(ndi.find_objects(lab)):
+        if sl is None:
+            continue
+        mine = (lab[sl] == i + 1)[..., None]
+        piece = np.clip(lotus[sl] * np.concatenate([np.ones_like(mine, np.float32)] * 3 + [mine.astype(np.float32)], -1)
+                        * 255 + 0.5, 0, 255).astype(np.uint8)
+        pieces.append((sl[0].stop, sl, piece))
+    layout = []
+    for k, (_, sl, piece) in enumerate(sorted(pieces, key=lambda p: p[0])):
+        fn = f"ceremony-lotus-{k + 1}.webp"
+        Image.fromarray(piece, "RGBA").save(os.path.join(ASSETS, fn), "WEBP", quality=92, method=6)
+        t, l = sl[0].start, sl[1].start
+        h, w = piece.shape[:2]
+        layout.append({"file": fn, "x": round(l / W, 5), "y": round(t / H, 5), "w": round(w / W, 5), "h": round(h / H, 5)})
+    json.dump({"pieces": layout}, open(os.path.join(ASSETS, "ceremony-lotus.json"), "w"), indent=1)
+    print(len(layout), "lotus pieces", sum(os.path.getsize(os.path.join(ASSETS, l["file"])) for l in layout), "bytes")
+
+
+def make_ceremony_glow(preview=None):
+    """ceremony-arch-glow.webp: the warm light along the ceremony arch's inner rim (its glowing
+    edge and the bright points at its cusps, fading down the pillars' inner edges), with a soft bloom
+    spreading from it into the opening, as light on black, for the card to add over the picture
+    ("screen") and let breathe like lamplight. Not on the flowers (their own pink), and taken
+    off wherever the couple stands in front of the arch. Where it sits: ceremony-arch-glow.json
+    (fractions of the picture)."""
+    W, H = 1125, 2000
+    arch = ceremony_layer("arch", W, H)
+    couple = ceremony_layer("couple", W, H)[..., 3]
+    rgb, a = arch[..., :3], arch[..., 3]
+    _, s_, v = hsv(rgb)
+    lab, _ = ndi.label(a < 0.5)
+    opening = lab == lab[900, 560]
+    rim = (a > 0.3) & (ndi.distance_transform_edt(~opening) < 28)
+    lum = rgb.max(-1)
+    light = np.clip((lum - 0.5) / 0.5, 0, 1) ** 1.5 * rim * (1 - np.clip((s_ - 0.3) / 0.15, 0, 1)) * a
+    # strongest in the scalloped arch, fading away down the pillars
+    rows = np.arange(H, dtype=np.float32)[:, None]
+    light *= 0.25 + 0.75 * (1 - np.clip((rows - 560) / 500, 0, 1))
+    core = rgb * light[..., None]
+    glow = core * 0.6 + ndi.gaussian_filter(core, (10, 10, 0)) * 0.9 + ndi.gaussian_filter(core, (28, 28, 0)) * 0.6
+    glow = np.clip(glow * (1 - couple[..., None]), 0, 1)
+    lit = glow.max(-1) > 1 / 255
+    ys, xs = np.nonzero(lit)
+    t, b, l, r = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    Image.fromarray((glow[t:b, l:r] * 255 + 0.5).astype(np.uint8), "RGB").save(
+        os.path.join(ASSETS, "ceremony-arch-glow.webp"), "WEBP", quality=90, method=6)
+    json.dump({"file": "ceremony-arch-glow.webp", "x": round(l / W, 5), "y": round(t / H, 5),
+               "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)},
+              open(os.path.join(ASSETS, "ceremony-arch-glow.json"), "w"), indent=1)
+    print("ceremony-arch-glow.webp", r - l, "x", b - t, os.path.getsize(os.path.join(ASSETS, "ceremony-arch-glow.webp")))
+    if preview:  # the picture | with the glow at its brightest
+        ref = np.asarray(Image.open(os.path.join(ASSETS, "ceremony.webp")).convert("RGB")).astype(np.float32) / 255
+        out = 1 - (1 - ref) * (1 - glow)
+        Image.fromarray((np.concatenate([ref, out], 1)[:1100] * 255).astype(np.uint8)).resize((1125, 550)).save(preview)
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["families-text"]:  # only the lotus page's wording
         make_families_text(os.environ.get("TEXT_PREVIEW"))
+        sys.exit()
+    if sys.argv[1:2] == ["ceremony"]:  # the ceremony page: [layers from a folder], backdrop, wording
+        if len(sys.argv) > 2:
+            make_ceremony_layers(sys.argv[2])
+        make_ceremony_backdrop(os.environ.get("BACKDROP_PREVIEW"))
+        make_ceremony_text(os.environ.get("TEXT_PREVIEW"))
+        make_ceremony_lotus()
+        make_ceremony_glow()
+        sys.exit()
+    if sys.argv[1:] == ["ceremony-glow"]:  # only the light along the ceremony arch's rim
+        make_ceremony_glow(os.environ.get("GLOW_PREVIEW"))
+        sys.exit()
+    if sys.argv[1:] == ["ceremony-lotus"]:  # only the ceremony page's single lotus flowers
+        make_ceremony_lotus()
         sys.exit()
     if sys.argv[1:] == ["families-shine"]:  # only the shine across "Wedding" on the lotus page
         make_families_shine(os.environ.get("SHINE_PREVIEW"))

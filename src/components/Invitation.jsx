@@ -36,13 +36,25 @@ import festivitiesUrl from '../assets/festivities.webp'
 import festivitiesMotionUrl from '../assets/festivities-motion.png'
 // where the invitation's flowers may sway in the breeze (made by scripts/make_textures.py)
 import invitationMotionUrl from '../assets/invitation-motion.png'
-// The fourth page: the wedding ceremony itself.
+// The fourth page: the wedding ceremony itself…
 import ceremonyUrl from '../assets/ceremony.webp'
+// …built up from its own layers so each can move on its own (made by scripts/make_textures.py;
+// stacked, they are exactly the picture): the backdrop, with everything in front of it taken
+// away, then back to front the arch, the water, the lotus flowers on it and the couple, and the
+// wording as light on the backdrop
+import ceremonyBackdropUrl from '../assets/ceremony-backdrop.webp'
+import ceremonyLayout from '../assets/ceremony-layers.json'
+import ceremonyTextLayout from '../assets/ceremony-text.json'
+// …and its lotus layer cut into single flowers, so each can float on its own
+import ceremonyLotusLayout from '../assets/ceremony-lotus.json'
+// …and the warm light along its arch's rim, lifted off so it can breathe like lamplight
+import ceremonyGlowLayout from '../assets/ceremony-arch-glow.json'
 // The fifth page: the venue and its location.
 import venueUrl from '../assets/venue.webp'
 import LivingPicture from './LivingPicture.jsx'
 import PetalFall from './PetalFall.jsx'
 import PondPetals from './PondPetals.jsx'
+import RisingSparkles from './RisingSparkles.jsx'
 import { NIGHT_BREEZE, POND } from '../gl/pictureShaders'
 
 // The night breeze on the festivities page: gusts that build slowly and ease away (0 calm → 1 a
@@ -76,6 +88,89 @@ const FAMILIES_TEXT = familiesTextLayout.lines.map((line) => ({
   src: FAMILIES_TEXT_FILES[`../assets/${line.file}`],
   box: { left: `${line.x * 100}%`, top: `${line.y * 100}%`, width: `${line.w * 100}%`, height: `${line.h * 100}%` },
 }))
+// the ceremony page's layers (arch, water, lotus, couple, back to front) and its wording, piece
+// by piece, top to bottom, each where it sits on the picture
+const CEREMONY_FILES = import.meta.glob('../assets/ceremony-*.webp', { eager: true, import: 'default' })
+const placed = (piece) => ({
+  ...piece,
+  src: CEREMONY_FILES[`../assets/${piece.file}`],
+  box: { left: `${piece.x * 100}%`, top: `${piece.y * 100}%`, width: `${piece.w * 100}%`, height: `${piece.h * 100}%` },
+})
+const CEREMONY_LAYERS = ceremonyLayout.layers.map(placed)
+// (it travels with the arch as the page comes and goes)
+const CEREMONY_GLOW = { ...placed(ceremonyGlowLayout), name: 'arch' }
+
+// Floating lotus: each flower on the ceremony page's pond bobs, drifts a little to and fro and
+// rocks about its base, each in its own time (the two large ones, with their lily pads, more
+// slowly and less steeply). How far, in pixels of the picture, becomes a share of each flower's
+// own size.
+const unit = (i, k) => (((Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453) % 1) + 1) % 1
+const CEREMONY_LOTUS = ceremonyLotusLayout.pieces.map((piece, i) => {
+  const big = piece.w > 0.15
+  const reach = big ? 6 : 3 + 1.5 * Math.min(1, (piece.w * 1125) / 60) // pixels of the picture
+  return {
+    ...placed(piece),
+    float: {
+      '--bob': `${(reach / (piece.h * 2000)) * 100}%`,
+      '--sway': `${((reach * 0.8) / (piece.w * 1125)) * 100}%`,
+      '--tilt': `${big ? 0.7 : 1.8}deg`,
+      '--bob-time': `${(big ? 4.2 : 3) + unit(i, 1) * 1.8}s`,
+      '--sway-time': `${(big ? 5.6 : 4.2) + unit(i, 2) * 2.4}s`,
+      '--bob-delay': `${-unit(i, 3) * 5}s`,
+      '--sway-delay': `${-unit(i, 4) * 7}s`,
+    },
+  }
+})
+const CEREMONY_TEXT = ceremonyTextLayout.lines.map(placed)
+
+// Unveiling the ceremony page's wording, each time the page arrives: the peacock feather floats
+// down, rocking like a falling leaf, and the ornament beneath it opens out from its middle; "The
+// Wedding Ceremony" is written in by a soft sweep from left to right and its ornament opens out;
+// the three lines of the request rise one after another; the date appears and the day and the
+// time open out to either side of it; last, the ornament beneath them opens out. One entry per
+// piece of ceremony-text.json, top to bottom.
+const UNVEIL_EASE = [0.25, 0.7, 0.3, 1]
+const openOut = (delay) => ({
+  from: { opacity: 0, scaleX: 0.15 },
+  to: { opacity: 1, scaleX: 1 },
+  transition: { duration: 0.9, delay, ease: UNVEIL_EASE },
+})
+const riseUp = (delay) => ({
+  from: { opacity: 0, y: 16 },
+  to: { opacity: 1, y: 0 },
+  transition: { duration: 0.9, delay, ease: [0.22, 0.6, 0.3, 1] },
+})
+const slideOut = (x, delay) => ({
+  from: { opacity: 0, x },
+  to: { opacity: 1, x: '0%' },
+  transition: { duration: 0.9, delay, ease: UNVEIL_EASE },
+})
+const CEREMONY_UNVEIL = [
+  {
+    from: { opacity: 0, y: '-70%', x: '10%', rotate: -12 },
+    to: { opacity: [0, 1, 1], y: '0%', x: ['10%', '-6%', '3%', '0%'], rotate: [-12, 8, -3, 0] },
+    transition: { duration: 1.9, delay: 0.15, ease: 'easeInOut', y: { duration: 1.9, delay: 0.15, ease: [0.3, 0.55, 0.4, 1] } },
+    origin: '50% 35%',
+  },
+  openOut(1.0),
+  { from: { '--sweep': '100%' }, to: { '--sweep': '0%' }, transition: { duration: 1.6, delay: 0.75, ease: 'easeInOut' }, sweep: true },
+  openOut(2.0),
+  riseUp(2.2),
+  riseUp(2.42),
+  riseUp(2.64),
+  slideOut('30%', 3.15),
+  { from: { opacity: 0, scale: 0.85 }, to: { opacity: 1, scale: 1 }, transition: { duration: 0.8, delay: 2.95, ease: UNVEIL_EASE } },
+  slideOut('-30%', 3.15),
+  openOut(3.55),
+]
+
+// Pop-up book: as the ceremony page comes and goes, its layers move at their own speeds, the
+// nearer the faster. The backdrop and its wording go with the page, then the arch, the water, the
+// couple and, nearest of all, the lotus. Each lags behind as the page arrives and runs ahead as it
+// leaves (by these shares of the picture's height), then springs into its place once the page
+// has settled.
+const POP = { arch: [5, -3], water: [9, -6], couple: [13, -9], lotus: [20, -14] }
+const POP_SPRING = { stiffness: 140, damping: 16, mass: 1 }
 
 // Rise from the water: each line of the lotus page's wording floats up and settles, top to
 // bottom, whenever the page arrives
@@ -134,6 +229,11 @@ export const invitationAssets = [
   ...FAMILIES_TEXT.map((l) => l.src),
   familiesShineUrl,
   familiesShineGlowUrl,
+  ceremonyBackdropUrl,
+  ...CEREMONY_LAYERS.filter((l) => l.name !== 'lotus').map((l) => l.src),
+  ...CEREMONY_LOTUS.map((l) => l.src),
+  CEREMONY_GLOW.src,
+  ...CEREMONY_TEXT.map((l) => l.src),
   ...pageArt,
 ]
 
@@ -159,9 +259,12 @@ export default function Invitation({ onSettled, onPage }) {
   // the invitation page is at least partly on screen (its petals only fall while it can be seen)
   const [inviteInView, setInviteInView] = useState(true)
   const [festivitiesInView, setFestivitiesInView] = useState(false)
+  const [ceremonyInView, setCeremonyInView] = useState(false)
   // the lotus page's wording rises from the water on each arrival; it goes back under (out of
   // sight) once the page is fully off screen, so it is ready to rise again
   const [familiesShown, setFamiliesShown] = useState(false)
+  // the same for the ceremony page's wording, which is unveiled on each arrival
+  const [ceremonyShown, setCeremonyShown] = useState(false)
 
   // touching the pond on the lotus page: rings spread from the spot. A tap or click makes a full
   // ripple; dragging makes smaller ones along the way; on a computer the mouse just passing over
@@ -247,8 +350,11 @@ export default function Invitation({ onSettled, onPage }) {
     setLotusInView(v > 0.001 && v < 1.999)
     setInviteInView(v < 0.999)
     setFestivitiesInView(v > 1.001 && v < 2.999)
+    setCeremonyInView(v > 2.001 && v < 3.999)
     if (v > 0.55 && v < 1.45) setFamiliesShown(true)
     else if (v < 0.2 || v > 1.8) setFamiliesShown(false)
+    if (v > 2.55 && v < 3.45) setCeremonyShown(true)
+    else if (v < 2.2 || v > 3.8) setCeremonyShown(false)
     const page = Math.round(v)
     if (page !== pageRef.current) {
       pageRef.current = page
@@ -525,7 +631,62 @@ export default function Invitation({ onSettled, onPage }) {
         <motion.div className="invite__depth" style={{ y: ceremony.y }}>
           <div className="invite__fill" style={{ backgroundImage: `url(${ceremonyUrl})` }} aria-hidden="true" />
           <motion.div className="invite__frame" style={{ scale: ceremony.scale, opacity: ceremony.opacity }}>
-            <img className="invite__art" src={ceremonyUrl} alt="" draggable="false" />
+            <img className="invite__art" src={ceremonyBackdropUrl} alt="" draggable="false" />
+            {/* the wording, as light on the backdrop, unveiled piece by piece as the page arrives
+                (simply there for reduced motion) */}
+            <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
+              {CEREMONY_TEXT.map((piece, i) => {
+                const unveil = CEREMONY_UNVEIL[i] ?? riseUp(2.2 + i * 0.2)
+                return reduce ? (
+                  <img key={piece.file} src={piece.src} alt="" draggable="false" style={piece.box} />
+                ) : (
+                  <motion.img
+                    key={piece.file}
+                    className={unveil.sweep ? 'invite__sweep' : undefined}
+                    src={piece.src}
+                    alt=""
+                    draggable="false"
+                    style={{ ...piece.box, transformOrigin: unveil.origin ?? '50% 50%' }}
+                    initial={unveil.from}
+                    animate={ceremonyShown ? unveil.to : unveil.from}
+                    transition={ceremonyShown ? unveil.transition : { duration: 0 }}
+                  />
+                )
+              })}
+            </div>
+            {/* the arch, the water, the lotus and the couple, back to front, each coming and
+                going at its own speed like the layers of a pop-up book */}
+            <div
+              className={`invite__layer invite__scene${ceremonyInView && !reduce ? ' invite__scene--live' : ''}`}
+              aria-hidden="true"
+            >
+              {CEREMONY_LAYERS.map((layer) => (
+                <PopLayer key={layer.name} layer={layer} at={at} page={3} reduce={reduce}>
+                  {/* the lotus, flower by flower, floating on the water while the page can be
+                      seen; still for reduced motion */}
+                  {layer.name === 'lotus' &&
+                    CEREMONY_LOTUS.map((piece) => (
+                      <div key={piece.file} className="invite__float" style={{ ...piece.box, ...piece.float }}>
+                        <img src={piece.src} alt="" draggable="false" />
+                      </div>
+                    ))}
+                </PopLayer>
+              ))}
+            </div>
+            {/* the warm light along the arch's rim slowly brightening and dimming, like lamplight,
+                while the page can be seen (none for reduced motion) */}
+            {!reduce && (
+              <div
+                className={`invite__layer invite__scene invite__scene--light${ceremonyInView ? ' invite__scene--live' : ''}`}
+                aria-hidden="true"
+              >
+                <PopLayer layer={CEREMONY_GLOW} at={at} page={3} reduce={reduce}>
+                  <img className="invite__lamplight" src={CEREMONY_GLOW.src} alt="" draggable="false" style={CEREMONY_GLOW.box} />
+                </PopLayer>
+              </div>
+            )}
+            {/* tiny specks of golden light rising through the arch around the couple */}
+            {!reduce && <RisingSparkles className="invite__petals invite__sparkles" active={ceremonyInView} />}
           </motion.div>
         </motion.div>
         <motion.div className="invite__shade" style={{ opacity: ceremony.shade }} aria-hidden="true" />
@@ -550,6 +711,23 @@ export default function Invitation({ onSettled, onPage }) {
  * i-1 to i) its artwork eases from slightly close up into place; leaving (from i to i+1) it
  * slides behind more slowly than the finger and dims a little.
  */
+/** One layer of a page built up from layers, moving at its own speed as page `page` comes and
+ *  goes (see POP), and still for reduced motion. `children`, if any, are shown in place of the
+ *  layer's picture (the same picture in pieces). */
+function PopLayer({ layer, at, page, reduce, children }) {
+  const [come, go] = reduce ? [0, 0] : POP[layer.name]
+  const lag = useTransform(at, [page - 1, page, page + 1], [come, 0, go])
+  const settle = useSpring(lag, POP_SPRING)
+  const y = useTransform(settle, (v) => `${v}%`)
+  return (
+    <motion.div className="invite__scene-plane" style={{ y }}>
+      {children || (
+        <img className={`invite__scene-${layer.name}`} src={layer.src} alt="" draggable="false" style={layer.box} />
+      )}
+    </motion.div>
+  )
+}
+
 function usePageDepth(at, i, reduce) {
   return {
     scale: useTransform(at, [i - 1, i], [reduce ? 1 : 1.06, 1]),
