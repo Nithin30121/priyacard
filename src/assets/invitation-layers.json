@@ -1,0 +1,62 @@
+{
+ "layers": [
+  {
+   "name": "bushes",
+   "file": "invitation-bushes.webp",
+   "x": 0.0,
+   "y": 0.772,
+   "w": 1.0,
+   "h": 0.228
+  },
+  {
+   "name": "pillar",
+   "file": "invitation-pillar.webp",
+   "x": 0.53156,
+   "y": 0.0,
+   "w": 0.46844,
+   "h": 0.6725
+  },
+  {
+   "name": "radha",
+   "file": "invitation-radha.webp",
+   "x": 0.60444,
+   "y": 0.476,
+   "w": 0.39289,
+   "h": 0.322
+  },
+  {
+   "name": "balcony",
+   "file": "invitation-balcony.webp",
+   "x": 0.71289,
+   "y": 0.6725,
+   "w": 0.28711,
+   "h": 0.3275
+  },
+  {
+   "name": "krishna",
+   "file": "invitation-krishna.webp",
+   "x": 0.23822,
+   "y": 0.7345,
+   "w": 0.48,
+   "h": 0.2655
+  }
+ ],
+ "lotus": {
+  "x": 0.56356,
+  "y": 0.7255,
+  "w": 0.19733,
+  "h": 0.0985
+ },
+ "haze": {
+  "x": 0.04622,
+  "y": 0.113,
+  "w": 0.92978,
+  "h": 0.457
+ },
+ "pillarShine": {
+  "x": 0.81333,
+  "y": 0.0,
+  "w": 0.18667,
+  "h": 1.0
+ }
+}

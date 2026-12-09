@@ -593,9 +593,33 @@ def hsv(im):
     return h, s, mx
 
 
+# Radha's dupatta on the invitation, the sheer pink veil over her shoulder (1125 x 2000 pixels):
+# from her shoulder down the gold border to her wrist on the rail, its loose end sheer over the
+# background at the right edge (the gilded pillar just above it)
+INVITATION_DUPATTA = [(968, 1100), (1000, 1095), (1040, 1098), (1085, 1110), (1125, 1125), (1125, 1350),
+                      (1090, 1348), (1062, 1338), (1045, 1318), (1030, 1292), (1012, 1250), (996, 1200),
+                      (985, 1150)]
+
+
+def invitation_dupatta(W, H):
+    """Radha's dupatta on the invitation: all of its fabric (softened at its edges), and how
+    freely each part may move: most at its loose end, up at the right, and fading to nothing
+    down where it lies on her shoulder and arm (moving there would bend her arm). It reaches a
+    little past the loose end's edge, so the edge itself can lift."""
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).polygon([(x * W / 1125, y * H / 2000) for x, y in INVITATION_DUPATTA], fill=255)
+    cloth = np.asarray(m) > 0
+    yy, xx = np.mgrid[0:H, 0:W]
+    fabric = blur(cloth.astype(np.float32), 2 * W / 1125)
+    loose = np.clip((1215 * H / 2000 - yy) / (100 * H / 2000), 0, 1) * np.clip((xx - 1010 * W / 1125) / (80 * W / 1125), 0, 1)
+    reach = blur(ndi.binary_dilation(cloth, iterations=int(5 * W / 1125)).astype(np.float32), 3 * W / 1125)
+    return fabric, np.clip(loose * loose * (3 - 2 * loose) * reach, 0, 1)
+
+
 def make_invitation_motion(preview=None):
     """invitation-motion.png, the invitation's flowers in the breeze (half resolution), in the
-    same layout as festivities-motion.png: g = how freely each part may sway (r and b unused).
+    same layout as festivities-motion.png: g = how freely each part may sway; and Radha's dupatta
+    (see invitation_dupatta), r = its fabric, b = how freely it may move.
     The vines hanging down the golden pillar move most at their tips, the blossoms along Radha's
     balcony a little, the bush in the bottom-left corner most at its top. Radha, Krishna and the
     gilded pillar and balcony stay perfectly still. Made from invitation-plain.webp (the picture
@@ -649,7 +673,8 @@ def make_invitation_motion(preview=None):
     sway *= 1 - blur(ndi.binary_dilation(stone, iterations=px(1)).astype(np.float32), 5 * K)
     sway = np.clip(sway, 0, 1)
 
-    rgb = np.stack([np.zeros_like(sway), sway, np.zeros_like(sway)], 2)
+    fabric, loose = invitation_dupatta(W, H)
+    rgb = np.stack([fabric, sway, loose], 2)
     out = Image.fromarray((rgb * 255).astype(np.uint8), "RGB").resize((W // 2, H // 2), Image.LANCZOS)
     out.save(os.path.join(ASSETS, "invitation-motion.png"), optimize=True)
     if preview:  # swaying parts tinted green
@@ -1590,6 +1615,371 @@ def make_venue_shine(preview=None):
         Image.fromarray(np.clip(alpha * 255, 0, 255).astype(np.uint8)).save(preview)
 
 
+
+def edge_feather(w, h):
+    """The soft edge every page's picture has on screen (styles.css: .invite__art), as an alpha:
+    fading in over the first 1.5% of its width at each side and 2.5% of its height top and bottom."""
+    x = np.arange(w) + 0.5
+    y = np.arange(h) + 0.5
+    fx = np.clip(np.minimum(x, w - x) / (0.015 * w), 0, 1)
+    fy = np.clip(np.minimum(y, h - y) / (0.025 * h), 0, 1)
+    return np.outer(fy, fx)
+
+
+# The invitation's hand-made layers, as they fit the picture: the pillar (with the balcony and its
+# vines) exactly as it is; the couple at 0.644 of its size, its top-left corner at (358, 854).
+# Found by matching each against the picture.
+INVITATION_COUPLE_FIT = (0.644, 358, 854)
+INVITATION_RAIL = 1345     # the top of the balcony's rail: below it the balcony is in front of Radha
+INVITATION_LAYERS = ("bushes", "pillar", "radha", "balcony", "krishna")  # back to front
+
+
+def make_invitation_scene(src, preview=None):
+    """Makes the invitation page's layers, from the picture (invitation-plain.webp, without its
+    lettering) and the hand-made ones in the folder `src` (pillar.webp, couple.webp, sky.webp: each
+    1125 x 2000 with transparency). Every colour, and every outline against the sky, is the
+    picture's own: the hand-made layers only say what belongs to which, and give what is hidden.
+      invitation-backdrop.webp    the sky alone; where things hide it, the sky layer's own shading
+                                  in the picture's colours
+      invitation-<layer>.webp     back to front: the bushes along the bottom; the pillar with its
+                                  vines; Radha, with her glow; the balcony (in front of her below
+                                  its rail, her hands on it her own); Krishna, with his. Each
+                                  trimmed to what it shows; where each sits in
+                                  invitation-layers.json
+    What each hides is there behind it, unseen until they move apart: the pillar behind Radha,
+    Radha below the rail, the bushes behind Krishna and the balcony, the sky behind them all.
+    (The hand-made bushes are a different drawing from the picture's, so they are cut from the
+    picture instead.)"""
+    P = np.asarray(Image.open(os.path.join(ASSETS, "invitation-plain.webp")).convert("RGB")).astype(np.float32)
+    H, W, _ = P.shape
+    g = ndi.gaussian_filter
+
+    def fitted(name, scale=1.0, x=0, y=0):
+        im = Image.open(os.path.join(src, name + ".webp")).convert("RGBA")
+        if scale != 1:
+            im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
+        out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        out.paste(im, (x, y), im)
+        return np.asarray(out).astype(np.float32)
+
+    pil, cou = fitted("pillar"), fitted("couple", *INVITATION_COUPLE_FIT)
+    Ap = np.where(pil[..., 3] < 8, 0, pil[..., 3] / 255)                # not their faint haze
+    Ac = np.where(cou[..., 3] < 8, 0, cou[..., 3] / 255)
+    sky_layer = np.asarray(Image.open(os.path.join(src, "sky.webp")).convert("RGB").resize((W, H))).astype(np.float32)
+    yy, xx = np.mgrid[0:H, 0:W]
+    h, s_, v = hsv(P / 255)
+
+    # the sky where it surely is (smooth, never green, in large stretches), and everything in front
+    # of it: what differs from it, softly at its edges (so the glow round the couple too)
+    lum = P.mean(-1)
+    mu = ndi.uniform_filter(lum, 9)
+    grain = np.sqrt(np.maximum(ndi.uniform_filter(lum ** 2, 9) - mu ** 2, 0))
+    # (well clear of the couple: their glow reaches far into the sky, and goes with them)
+    taken = ndi.binary_dilation(Ap > 0.02, iterations=8) | ndi.binary_dilation(Ac > 0.02, iterations=36)
+    sky = (grain < 5) & ~((h > 45) & (h < 200) & (s_ > 0.2)) & ~taken & (yy < 1800)
+    sky = ndi.binary_erosion(sky, iterations=3)
+    lab, n = ndi.label(sky)
+    sky = np.isin(lab, np.flatnonzero(ndi.sum(sky, lab, range(1, n + 1)) >= 5000) + 1)
+    # and the sky in the bay between Krishna's face and his raised arms, which the open sky is too
+    # far away to tell: smooth, and clear of him
+    sky |= ((xx > 600) & (xx < 780) & (yy > 1540) & (yy < 1720) & (grain < 3)
+            & ~ndi.binary_dilation(Ac > 0.5, iterations=8) & ~((h > 45) & (h < 200) & (s_ > 0.2)))
+    obj = np.clip((np.sqrt(((P - smooth_fill(P, sky.astype(np.float32))) ** 2).sum(-1)) - 10) / 28, 0, 1)
+    thing = obj > 0.004
+
+    # whose is what. Where the couple and the pillar overlap, whichever matches the picture there
+    # (Radha in front of the pillar; the flowers hanging over the rail in front of her). The couple's
+    # layer stops short of the picture's edges once fitted: the rest of Radha's sari at the right
+    # edge (where the picture differs from the pillar behind it) and of Krishna's yellow cloth at
+    # the bottom left (its golden yellow) are taken from the picture
+    ec = g(np.abs(cou[..., :3] - P).mean(-1), 2.5)
+    ep = g(np.abs(pil[..., :3] - P).mean(-1), 2.5)
+    couple = (Ac > 0.5) & ~((Ap > 0.5) & (ep < ec))
+    couple = ndi.binary_opening(ndi.binary_closing(couple, iterations=2), iterations=2)
+    sari = ndi.binary_closing((xx >= 1074) & (yy > 1030) & (yy < INVITATION_RAIL) & (ep > 28), iterations=3) & (xx >= 1074)
+    cloth = (xx < 372) & (yy > 1760) & (h > 28) & (h < 62) & (s_ > 0.42) & (v > 0.55)
+    cloth = ndi.binary_closing(ndi.binary_opening(cloth, iterations=2), iterations=4)
+    lab, _ = ndi.label(cloth | (couple & (xx < 380)))
+    joined = np.unique(lab[couple & (xx < 380) & (xx >= 356)])
+    cloth &= np.isin(lab, joined[joined > 0])
+    core = {"couple": couple | sari | cloth}
+    core["pillar"] = (Ap > 0.5) & ~core["couple"]
+    # (the bushes are leafy: a smooth patch of sky caught between Krishna's face and arms is not)
+    core["bushes"] = ((obj > 0.5) & (yy > 1560) & (xx < 900) & (grain > 2.5)
+                      & ~ndi.binary_dilation(core["couple"] | core["pillar"], iterations=2))
+    # everything else in front of the sky goes with the nearest of them (the glow round the couple
+    # with the couple, a leaf tip the pillar's layer lacks with the pillar)
+    names = list(core)
+    owner = np.argmin(np.stack([ndi.distance_transform_edt(~core[n]) for n in names]), 0)
+    # and a speck of one inside another (a fold of the sari the pillar's layer happened to match)
+    # goes with what is round it
+    for i in range(len(names)):
+        lab, n = ndi.label((owner == i) & thing)
+        for j, sl in enumerate(ndi.find_objects(lab)):
+            piece = lab[sl] == j + 1
+            if piece.sum() >= 600:
+                continue
+            ring = ndi.binary_dilation(piece, iterations=2) & ~piece & thing[sl]
+            if ring.any():
+                owner[sl][piece] = np.bincount(owner[sl][ring], minlength=len(names)).argmax()
+    own = {n: owner == i for i, n in enumerate(names)}
+
+    # the backdrop: the sky; where things hide it, the sky layer's own shading, in the picture's
+    # colours (their difference, carried in from the open sky and smoothed broadly)
+    shift = g(smooth_fill(P - sky_layer, sky.astype(np.float32)), (40, 40, 0))
+    hide = np.clip(g(ndi.binary_dilation(thing, iterations=3).astype(np.float32), 1.5), 0, 1)[..., None]
+    back = P * (1 - hide) + np.clip(sky_layer + shift, 0, 255) * hide
+
+    # the layers: the picture's colours, without the sky mixed into their soft edges
+    a3 = obj[..., None]
+    rgb = np.clip(np.where(a3 > 0.02, (P - (1 - a3) * back) / np.maximum(a3, 0.02), P), 0, 255)
+    balcony = own["pillar"] & (yy >= INVITATION_RAIL)
+    made = {
+        "bushes": [rgb.copy(), obj * own["bushes"]],
+        "pillar": [rgb.copy(), obj * (own["pillar"] & ~balcony)],
+        "couple": [rgb.copy(), obj * own["couple"]],
+        "balcony": [rgb.copy(), obj * balcony],
+    }
+    # what is hidden: the pillar behind Radha and Radha below the rail (from their own layers) ...
+    hid = (Ap > 0.5) & own["couple"] & (yy < INVITATION_RAIL)
+    made["pillar"][0][hid] = pil[..., :3][hid]
+    made["pillar"][1] = np.maximum(made["pillar"][1], Ap * hid)
+    hid = (Ac > 0.5) & balcony
+    made["couple"][0][hid] = cou[..., :3][hid]
+    made["couple"][1] = np.maximum(made["couple"][1], Ac * hid)
+    # Radha and Krishna apart, so each can move on their own: Radha is all of the couple above the
+    # lotus (her fingertips end just above it, at row 1525) and behind the balcony; Krishna the
+    # rest. Their soft glow goes with whichever is nearer
+    ca = made["couple"][1]
+    solid = ca > 0.5
+    upper = (yy < 1440) | ((xx > 660) & (yy < 1525)) | (xx > 880)
+    nearer_her = ndi.distance_transform_edt(~(solid & upper)) <= ndi.distance_transform_edt(~(solid & ~upper))
+    hers = np.where(solid, upper, nearer_her)
+    made["radha"] = [made["couple"][0], ca * hers]
+    made["krishna"] = [made["couple"][0], ca * ~hers]
+    del made["couple"]
+    # ... and the bushes behind Krishna and the balcony: the bushes on the left, mirrored on and on
+    # (so they meet without a seam), leaves, flowers and the sky between them alike
+    behind = (own["couple"] | balcony) & (yy > 1480)
+    t = xx % 480
+    mirror = np.where(t <= 240, t, 480 - t)
+    for k in (0, 1):
+        made["bushes"][k][behind] = made["bushes"][k][yy[behind], mirror[behind]]
+
+    # save: the backdrop and the layers
+    Image.fromarray(np.clip(back + 0.5, 0, 255).astype(np.uint8)).save(
+        os.path.join(ASSETS, "invitation-backdrop.webp"), "WEBP", quality=90, method=6)
+    print("invitation-backdrop.webp", os.path.getsize(os.path.join(ASSETS, "invitation-backdrop.webp")))
+    layout = []
+    for name in INVITATION_LAYERS:
+        c, a = made[name]
+        ys, xs = np.nonzero(a > 2 / 255)
+        l, t_, r, b = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        fn = f"invitation-{name}.webp"
+        rgba = np.dstack([c, a * 255])[t_:b, l:r]
+        Image.fromarray(np.clip(rgba + 0.5, 0, 255).astype(np.uint8), "RGBA").save(
+            os.path.join(ASSETS, fn), "WEBP", quality=92, method=6)
+        print(fn, r - l, "x", b - t_, os.path.getsize(os.path.join(ASSETS, fn)))
+        layout.append({"name": name, "file": fn, "x": round(l / W, 5), "y": round(t_ / H, 5),
+                       "w": round((r - l) / W, 5), "h": round((b - t_) / H, 5)})
+    # and the sky near the palace and the couple (white, how near in its alpha), which keeps still
+    # with them when the phone tilts while the open sky beyond slides, so their glow in it stays
+    # with them: all of it within 70 pixels of them, none past 260, softly between; the picture's
+    # own soft edge in it too (as the sky's), as it is laid over the sky that moves
+    near = ndi.distance_transform_edt(~(core["couple"] | core["pillar"]))
+    keep = np.clip((260 - near) / 190, 0, 1) ** 1.5 * edge_feather(W, H)
+    rgba = np.zeros((H // 4, W // 4, 4), np.uint8)
+    rgba[..., :3] = 255
+    rgba[..., 3] = np.asarray(Image.fromarray((keep * 255 + 0.5).astype(np.uint8)).resize((W // 4, H // 4), Image.BOX))
+    Image.fromarray(rgba, "RGBA").save(os.path.join(ASSETS, "invitation-sky-near.png"), optimize=True)
+    print("invitation-sky-near.png", os.path.getsize(os.path.join(ASSETS, "invitation-sky-near.png")))
+    path = os.path.join(ASSETS, "invitation-layers.json")
+    kept = json.load(open(path)) if os.path.exists(path) else {}   # (keeping anything else in it)
+    json.dump({**kept, "layers": layout}, open(path, "w"), indent=1)
+
+    # the layers put back together, against the picture
+    out = back.copy()
+    for name in INVITATION_LAYERS:
+        c, a = made[name]
+        out = out * (1 - a[..., None]) + c * a[..., None]
+    d = np.abs(out - P).mean(-1)
+    print("rebuilt vs the picture, mean difference", round(float(d.mean()), 3), "worst 1%", round(float(np.percentile(d, 99)), 2))
+    if preview:  # the backdrop, each layer on grey, and all of them together
+        tiles = [back] + [np.full_like(P, 70) * (1 - made[n][1][..., None]) + made[n][0] * made[n][1][..., None]
+                          for n in INVITATION_LAYERS] + [out]
+        Image.fromarray(np.clip(np.concatenate(tiles, 1), 0, 255).astype(np.uint8)).resize((len(tiles) * 375, 667)).save(preview)
+
+
+# The lotus Krishna holds up to Radha, outlined on the invitation's picture
+INVITATION_LOTUS = [(700, 1559), (704, 1546), (712, 1540), (717, 1534), (724, 1531), (727, 1526),
+                    (735, 1524), (745, 1521), (755, 1523), (760, 1525), (770, 1527), (778, 1533),
+                    (782, 1537), (796, 1546), (786, 1553), (777, 1561), (766, 1566), (755, 1568),
+                    (748, 1576), (735, 1572), (722, 1574), (708, 1573), (703, 1566)]
+
+
+def make_invitation_lotus(preview=None):
+    """invitation-lotus-glow.webp: the soft light of the lotus between Radha's and Krishna's hands,
+    for its glow that slowly swells and fades: a faint pink light over its petals, and round it a
+    bloom of pink gold, fading out over some 60 pixels (its colour, how strong in its alpha;
+    laid over the picture with a "screen" blend, it only adds light). Where it sits: "lotus" in
+    invitation-layers.json."""
+    W, H = 1125, 2000
+    g = ndi.gaussian_filter
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).polygon(INVITATION_LOTUS, fill=255)
+    lotus = g(np.asarray(m).astype(np.float32) / 255, 1.5)
+    bloom = np.clip(g(lotus, 10) * 1.3 + g(lotus, 30) * 1.0, 0, 1)
+    alpha = np.clip(np.maximum(lotus * 0.3, bloom * 0.8), 0, 1)
+    core, halo = np.array([255, 214, 226]), np.array([255, 188, 160])
+    colour = halo + (core - halo) * np.clip(lotus * 1.2 + g(lotus, 8) * 0.6, 0, 1)[..., None]
+    ys, xs = np.nonzero(alpha > 1 / 255)
+    l, t, r, b = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    rgba = np.dstack([colour, alpha * 255])[t:b, l:r]
+    Image.fromarray(np.clip(rgba + 0.5, 0, 255).astype(np.uint8), "RGBA").save(
+        os.path.join(ASSETS, "invitation-lotus-glow.webp"), "WEBP", quality=90, method=6)
+    path = os.path.join(ASSETS, "invitation-layers.json")
+    layout = json.load(open(path))
+    layout["lotus"] = {"x": round(l / W, 5), "y": round(t / H, 5), "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)}
+    json.dump(layout, open(path, "w"), indent=1)
+    print("invitation-lotus-glow.webp", r - l, "x", b - t, os.path.getsize(os.path.join(ASSETS, "invitation-lotus-glow.webp")))
+    if preview:  # the glow over the picture (screened), at full strength
+        P = np.asarray(Image.open(os.path.join(ASSETS, "invitation-plain.webp")).convert("RGB")).astype(np.float32)
+        lit = 255 - (255 - P) * (1 - colour / 255 * alpha[..., None])
+        Image.fromarray(np.concatenate([P[1380:1720, 560:1000], lit[1380:1720, 560:1000]], 1).astype(np.uint8)).save(preview)
+
+
+def make_invitation_haze(preview=None):
+    """invitation-haze.webp: the dark smoky haze painted behind the invitation's wording, which
+    invitation-plain and the page's sky leave out, for the card to bring back as the lettering
+    pulls in: how much darker the reference's sky is than the page's (invitation-backdrop) there,
+    as a colour to multiply it by (white = no change; half size, it is only soft). Where it sits:
+    "haze" in invitation-layers.json. Its only differences from the reference are the fine grain
+    and a faint shadow under the letters, which would show as ghostly letters while the lettering
+    is still pulling in."""
+    g = ndi.gaussian_filter
+    ref = np.asarray(Image.open(os.path.join(ASSETS, "invitation.webp")).convert("RGB")).astype(np.float32) / 255
+    H, W = ref.shape[:2]
+    sky = np.asarray(Image.open(os.path.join(ASSETS, "invitation-backdrop.webp")).convert("RGB")
+                     .resize((W, H), Image.LANCZOS)).astype(np.float32) / 255
+    def placed(piece, mode):  # one layer's pixels where it sits on the picture (and the region)
+        x, y, w, h = [round(piece[k] * (W if k in "xw" else H)) for k in "xywh"]
+        name = piece.get("file") or f"invitation-{piece['name']}.webp"
+        im = np.asarray(Image.open(os.path.join(ASSETS, name)).convert(mode).resize((w, h), Image.LANCZOS))
+        x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, W), min(y + h, H)
+        return im[y0 - y:y1 - y, x0 - x:x1 - x].astype(np.float32) / 255, np.s_[y0:y1, x0:x1]
+    # the lettering's light, as the page lays it on, and where the scene's layers cover the sky
+    light = np.zeros((H, W), np.float32)
+    for line in json.load(open(os.path.join(ASSETS, "invitation-text.json")))["lines"]:
+        im, at = placed(line, "RGB")
+        light[at] = np.maximum(light[at], im.max(-1))
+    layout = json.load(open(os.path.join(ASSETS, "invitation-layers.json")))
+    cover = np.zeros((H, W), np.float32)
+    for layer in layout["layers"]:
+        im, at = placed(layer, "RGBA")
+        cover[at] = np.maximum(cover[at], im[..., 3])
+    # the reference's sky, read where neither the lettering (with its glow) nor the scene is, and
+    # spread smoothly in under the letters (from near to far, as the plain sky was)
+    strokes = light > 0.25
+    open_sky = (ndi.distance_transform_edt(~strokes) >= 24) & (cover < 0.02)
+    hazed = None
+    for sigma in (160, 80, 40, 20):
+        den = g(open_sky.astype(np.float32), sigma)
+        est = np.stack([g(ref[..., c] * open_sky, sigma) for c in range(3)], -1) / np.maximum(den, 1e-6)[..., None]
+        trust = np.clip(den / 0.3, 0, 1)[..., None]
+        hazed = est if hazed is None else trust * est + (1 - trust) * hazed
+    hazed = np.stack([g(hazed[..., c], 10) for c in range(3)], -1)
+    # how much darker than the page's sky (itself softened: its grain stays as it is), only round
+    # the wording, fading out within some 150 pixels of it
+    darker = np.clip(hazed / np.maximum(np.stack([g(sky[..., c], 3) for c in range(3)], -1), 1e-3), 0, 1)
+    reach = np.clip((150 - ndi.distance_transform_edt(~strokes)) / 90, 0, 1)
+    reach = g(reach * reach * (3 - 2 * reach), 8)
+    haze = 1 - (1 - darker) * reach[..., None]
+    ys, xs = np.nonzero((1 - haze).max(-1) > 1 / 255)
+    l, t, r, b = xs.min() & ~1, ys.min() & ~1, (xs.max() + 2) & ~1, (ys.max() + 2) & ~1
+    small = Image.fromarray(np.clip(haze[t:b, l:r] * 255 + 0.5, 0, 255).astype(np.uint8)).resize(
+        ((r - l) // 2, (b - t) // 2), Image.LANCZOS)
+    out = np.asarray(small).copy()
+    out[out >= 253] = 255                              # its edges exactly white: no faint frame
+    Image.fromarray(out).save(os.path.join(ASSETS, "invitation-haze.webp"), "WEBP", quality=90, method=6)
+    layout["haze"] = {"x": round(l / W, 5), "y": round(t / H, 5), "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)}
+    json.dump(layout, open(os.path.join(ASSETS, "invitation-layers.json"), "w"), indent=1)
+    print("invitation-haze.webp", out.shape[1], "x", out.shape[0], os.path.getsize(os.path.join(ASSETS, "invitation-haze.webp")),
+          "darkest", round(float(1 - haze.min()), 3))
+    if preview:  # the page at rest without the haze | with it | the reference (wording and below)
+        back = np.ones((H, W, 3), np.float32)
+        back[t:b, l:r] = np.asarray(Image.open(os.path.join(ASSETS, "invitation-haze.webp")).convert("RGB")
+                                    .resize((r - l, b - t), Image.BILINEAR)).astype(np.float32) / 255
+        pages = []
+        for k in (np.ones_like(back), back):
+            page = sky * k
+            for layer in layout["layers"]:
+                im, at = placed(layer, "RGBA")
+                page[at] = page[at] * (1 - im[..., 3:]) + im[..., :3] * im[..., 3:]
+            for line in json.load(open(os.path.join(ASSETS, "invitation-text.json")))["lines"]:
+                im, at = placed(line, "RGB")
+                page[at] = 1 - (1 - page[at]) * (1 - im)
+            pages.append(page)
+        strip = np.concatenate([p[200:1250] for p in pages + [ref]], 1)
+        Image.fromarray(np.clip(strip * 255 + 0.5, 0, 255).astype(np.uint8)).resize(
+            (strip.shape[1] // 2, strip.shape[0] // 2), Image.LANCZOS).save(preview)
+
+
+def make_invitation_pillar_shine(preview=None):
+    """invitation-pillar-shine.webp: the gold of the invitation's gilded pillar and carved balcony
+    as they show on the page (white, their shape in the alpha; not where Radha or Krishna is in
+    front of them, nor their vines and flowers), for a glint of light sliding down them every few
+    seconds, and invitation-pillar-shine-glow.webp, its soft halo, for the bloom that travels with
+    it (as venue-plaque-shine does for the venue's plaque). Where they sit: "pillarShine" in
+    invitation-layers.json."""
+    g = ndi.gaussian_filter
+    pic = np.asarray(Image.open(os.path.join(ASSETS, "invitation-plain.webp")).convert("RGB")).astype(np.float32) / 255
+    H, W = pic.shape[:2]
+    layout = json.load(open(os.path.join(ASSETS, "invitation-layers.json")))
+    cover = {}
+    for layer in layout["layers"]:  # each layer's alpha where it sits on the picture
+        x, y, w, h = [round(layer[k] * (W if k in "xw" else H)) for k in "xywh"]
+        a = np.asarray(Image.open(os.path.join(ASSETS, f"invitation-{layer['name']}.webp")).convert("RGBA")
+                       .resize((w, h), Image.LANCZOS))[..., 3].astype(np.float32) / 255
+        full = np.zeros((H, W), np.float32)
+        x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, W), min(y + h, H)
+        full[y0:y1, x0:x1] = a[y0 - y:y1 - y, x0 - x:x1 - x]
+        cover[layer["name"]] = full
+    seen = np.maximum(cover["pillar"] * (1 - cover["radha"]) * (1 - cover["balcony"]), cover["balcony"]) \
+        * (1 - cover["krishna"])
+    # not the vines and flowers on them, sunlit gold-green too: whatever sways in the breeze
+    # (invitation-motion.png's g, which leaves the solid gilding still)
+    sways = np.asarray(Image.open(os.path.join(ASSETS, "invitation-motion.png")).convert("RGB")
+                       .resize((W, H), Image.BILINEAR))[..., 1].astype(np.float32) / 255
+    seen *= 1 - np.clip(sways * 14, 0, 1)
+    # and only where the pillar and the balcony stand (the vine hanging from the top, and the
+    # leaves at the balcony's side, catch the sun in much the same gold)
+    yy, xx = np.mgrid[0:H, 0:W]
+    seen *= g(((xx >= 950 * W / 1125) | ((yy >= 1340 * H / 2000) & (xx >= 925 * W / 1125))).astype(np.float32), 4)
+    h, s_, v = hsv(pic)
+    warm = g(((h > 18) & (h < 50)).astype(np.float32), 0.8)
+    golden = np.clip((v - 0.55) / 0.2, 0, 1) * np.clip((s_ - 0.15) / 0.15, 0, 1) * np.clip((0.8 - s_) / 0.1, 0, 1) * warm
+    pale = np.clip((v - 0.8) / 0.12, 0, 1) * np.clip((0.28 - s_) / 0.1, 0, 1) * g((h < 60).astype(np.float32), 1)
+    alpha = np.clip(g(np.maximum(golden, pale) * seen, 0.6), 0, 1)
+    ys, xs = np.nonzero(alpha > 2 / 255)
+    l, t, r, b = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    def save(a, name, quality):  # at half size: a passing glint needs no more
+        rgba = np.zeros((b - t, r - l, 4), np.uint8)
+        rgba[..., :3] = 255
+        rgba[..., 3] = np.clip(a[t:b, l:r] * 255 + 0.5, 0, 255).astype(np.uint8)
+        Image.fromarray(rgba, "RGBA").resize(((r - l) // 2, (b - t) // 2), Image.LANCZOS).save(
+            os.path.join(ASSETS, name), "WEBP", quality=quality, method=6)
+    save(alpha, "invitation-pillar-shine.webp", 85)
+    save(np.clip(blur(alpha, 6) * 1.6, 0, 1), "invitation-pillar-shine-glow.webp", 80)
+    layout["pillarShine"] = {"x": round(l / W, 5), "y": round(t / H, 5), "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)}
+    json.dump(layout, open(os.path.join(ASSETS, "invitation-layers.json"), "w"), indent=1)
+    print("invitation-pillar-shine.webp", r - l, "x", b - t, os.path.getsize(os.path.join(ASSETS, "invitation-pillar-shine.webp")),
+          "glow", os.path.getsize(os.path.join(ASSETS, "invitation-pillar-shine-glow.webp")))
+    if preview:  # the picture | its gold, as it will catch the light
+        lit = pic * (1 - alpha[..., None] * 0.85) + np.array([1, 0.2, 0.9]) * alpha[..., None] * 0.85
+        strip = np.concatenate([pic, lit], 1)[:, :]
+        Image.fromarray(np.clip(strip * 255, 0, 255).astype(np.uint8)).resize((W, H // 2 * 1), Image.LANCZOS).save(preview)
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["families-text"]:  # only the lotus page's wording
@@ -1602,6 +1992,9 @@ if __name__ == "__main__":
         make_ceremony_text(os.environ.get("TEXT_PREVIEW"))
         make_ceremony_lotus()
         make_ceremony_glow()
+        sys.exit()
+    if sys.argv[1:2] == ["invitation-scene"]:  # the invitation page's layers, from a folder of layers
+        make_invitation_scene(sys.argv[2], os.environ.get("INVITATION_PREVIEW"))
         sys.exit()
     if sys.argv[1:2] == ["venue"]:  # the venue page: its layers and wording, from a folder of layers
         make_venue(sys.argv[2], os.environ.get("VENUE_PREVIEW"))
@@ -1640,6 +2033,15 @@ if __name__ == "__main__":
         make_invitation_layers()
         for fn in ("invitation-plain.webp", "invitation-depth.webp", "flowers-left.webp", "flowers-right.webp"):
             print(fn, os.path.getsize(os.path.join(ASSETS, fn)))
+        sys.exit()
+    if sys.argv[1:] == ["invitation-pillar-shine"]:  # only the gold of the invitation's pillar, to glint
+        make_invitation_pillar_shine(os.environ.get("SHINE_PREVIEW"))
+        sys.exit()
+    if sys.argv[1:] == ["invitation-haze"]:  # only the haze behind the invitation's wording
+        make_invitation_haze(os.environ.get("HAZE_PREVIEW"))
+        sys.exit()
+    if sys.argv[1:] == ["invitation-lotus"]:  # only the glow of the lotus on the invitation
+        make_invitation_lotus(os.environ.get("LOTUS_PREVIEW"))
         sys.exit()
     if sys.argv[1:] == ["invitation-motion"]:  # only the invitation's flowers in the breeze
         make_invitation_motion(os.environ.get("MOTION_PREVIEW"))

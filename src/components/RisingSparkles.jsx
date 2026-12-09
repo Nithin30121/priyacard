@@ -3,31 +3,35 @@ import { useEffect, useRef } from 'react'
 // Tiny specks of golden light drifting up through the ceremony page's arch, around the couple:
 // each one rises slowly from low in the picture, swaying a little, twinkling as it goes, and
 // fades away before it reaches the wording. Some are nearer (larger, softer), most far and fine.
+// (Another page can give its own `config`, as the invitation does for the lotus.)
 
-const MOST = 34 // specks at once
-const FIRST = 10 // already rising when the page arrives
-const BORN = { u: [0.1, 0.9], v: [0.58, 0.94] } // where they appear (fractions of the picture)
-const RISE = [0.018, 0.042] // picture heights per second
-const LIFE = [5, 9] // seconds
-const SIZE = [0.004, 0.0095] // a speck's glow radius, as a fraction of the picture's width
-const GONE = [0.32, 0.46] // fading out as they rise between these heights (clear of the wording)
+const CEREMONY = {
+  most: 34, // specks at once
+  first: 10, // already rising when the page arrives
+  born: { u: [0.1, 0.9], v: [0.58, 0.94] }, // where they appear (fractions of the picture)
+  rise: [0.018, 0.042], // picture heights per second
+  life: [5, 9], // seconds
+  size: [0.004, 0.0095], // a speck's glow radius, as a fraction of the picture's width
+  sway: [0.004, 0.014], // how far each sways to and fro (fractions of the picture's width)
+  gone: [0.32, 0.46], // fading out as they rise between these heights (clear of the wording)
+}
 const ASPECT = 2000 / 1125 // the picture's height / width
 const GOLDS = ['255, 220, 150', '255, 238, 196', '255, 200, 128']
 
 const rand = (a, b) => a + Math.random() * (b - a)
 
-function makeSpeck(aged) {
-  const life = rand(...LIFE)
+function makeSpeck(cfg, aged) {
+  const life = rand(...cfg.life)
   const near = Math.random() < 0.18
   return {
-    u: rand(...BORN.u),
-    v: rand(...BORN.v),
+    u: rand(...cfg.born.u),
+    v: rand(...cfg.born.v),
     age: aged ? rand(0, life * 0.7) : 0,
     life,
-    rise: rand(...RISE) * (near ? 1.35 : 1),
-    size: rand(...SIZE) * (near ? 1.8 : 1),
+    rise: rand(...cfg.rise) * (near ? 1.35 : 1),
+    size: rand(...cfg.size) * (near ? 1.8 : 1),
     bright: near ? rand(0.35, 0.55) : rand(0.55, 1),
-    sway: rand(0.004, 0.014),
+    sway: rand(...cfg.sway),
     swayRate: rand(0.5, 1.1),
     swayPhase: rand(0, Math.PI * 2),
     twinkleRate: rand(2.2, 4.5),
@@ -57,10 +61,12 @@ const smooth = (a, b, x) => {
 }
 
 /**
- * A canvas filling the ceremony page's picture frame (the picture is centred in it, as large as
- * it fits) where golden specks rise while `active`. Give it a "screen" blend: it only adds light.
+ * A canvas filling a page's picture frame (the picture is centred in it, as large as it fits)
+ * where golden specks rise while `active`. Give it a "screen" blend: it only adds light.
+ * `config` (optional, the same object from render to render): where they rise and how, as
+ * CEREMONY above; the ceremony page's own unless given.
  */
-export default function RisingSparkles({ active, className }) {
+export default function RisingSparkles({ active, className, config = CEREMONY }) {
   const canvasRef = useRef(null)
   const stateRef = useRef(null)
 
@@ -78,7 +84,8 @@ export default function RisingSparkles({ active, className }) {
     if (!active || !st || !canvas) return
     let raf = 0
     let last = 0
-    if (!st.specks.length) for (let i = 0; i < FIRST; i++) st.specks.push(makeSpeck(true))
+    const cfg = config
+    if (!st.specks.length) for (let i = 0; i < cfg.first; i++) st.specks.push(makeSpeck(cfg, true))
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -106,8 +113,8 @@ export default function RisingSparkles({ active, className }) {
       const { ctx, sprites, w, h, dpr } = st
 
       // a steady stream: on average as many born as fade away
-      const born = (MOST / ((LIFE[0] + LIFE[1]) / 2)) * dt
-      if (st.specks.length < MOST && Math.random() < born) st.specks.push(makeSpeck(false))
+      const born = (cfg.most / ((cfg.life[0] + cfg.life[1]) / 2)) * dt
+      if (st.specks.length < cfg.most && Math.random() < born) st.specks.push(makeSpeck(cfg, false))
 
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -120,7 +127,7 @@ export default function RisingSparkles({ active, className }) {
         p.age += dt
         const v = p.v - p.rise * p.age
         const u = p.u + Math.sin(t * p.swayRate + p.swayPhase) * p.sway
-        const fade = smooth(0, 1.2, p.age) * smooth(p.life, p.life - 2, p.age) * smooth(GONE[0], GONE[1], v)
+        const fade = smooth(0, 1.2, p.age) * smooth(p.life, p.life - 2, p.age) * smooth(cfg.gone[0], cfg.gone[1], v)
         const twinkle = 0.6 + 0.4 * Math.sin(t * p.twinkleRate + p.twinklePhase)
         const alpha = p.bright * fade * twinkle
         if (alpha <= 0.01) continue
@@ -129,11 +136,11 @@ export default function RisingSparkles({ active, className }) {
         ctx.drawImage(sprites[p.look], (ax + u * aw) * dpr - r, (ay + v * aw * ASPECT) * dpr - r, r * 2, r * 2)
       }
       ctx.globalAlpha = 1
-      st.specks = st.specks.filter((p) => p.age < p.life && p.v - p.rise * p.age > GONE[0])
+      st.specks = st.specks.filter((p) => p.age < p.life && p.v - p.rise * p.age > cfg.gone[0])
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
-  }, [active])
+  }, [active, config])
 
   return <canvas ref={canvasRef} className={className} aria-hidden="true" />
 }

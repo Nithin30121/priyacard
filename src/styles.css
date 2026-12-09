@@ -497,6 +497,18 @@ body {
   filter: blur(10px) saturate(1.1);
 }
 
+/* the invitation's sky right round the palace and the couple, laid over the sky that slides as
+   the phone tilts, so it keeps still with them: its own mask (--near, from
+   scripts/make_textures.py) says how near each part is, and has the picture's soft edge in it */
+.invite__art--near {
+  -webkit-mask-image: var(--near);
+  mask-image: var(--near);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-composite: source-over;
+  mask-composite: add;
+}
+
 /* a layer sized and placed exactly like the artwork */
 .invite__layer {
   grid-area: 1 / 1;
@@ -650,6 +662,86 @@ body {
   }
 }
 
+/* a picture beside an event on the festivities page, popping up as its line is unveiled; the
+   glint across the turmeric is drawn over it */
+.invite__icon {
+  position: absolute;
+}
+
+.invite__lettering .invite__icon img {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* the mehendi pattern turning very slowly about its middle, while its page can be seen */
+.invite__lettering--live .invite__icon--spin {
+  animation: invite-spin 120s linear infinite;
+}
+
+@keyframes invite-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* the drum giving a soft double beat (a firmer one, then a lighter one) every few seconds, from
+   where it rests, while its page can be seen */
+.invite__lettering--live .invite__icon--beat {
+  animation: invite-beat 4.8s ease-out 4.6s infinite;
+}
+
+@keyframes invite-beat {
+  0%,
+  16%,
+  100% {
+    transform: none;
+  }
+  2.5% {
+    transform: scale(1.06, 1.035);
+  }
+  7% {
+    transform: none;
+  }
+  9.5% {
+    transform: scale(1.035, 1.02);
+  }
+}
+
+/* a star in the festivities page's sky twinkling: none at rest (the picture as it is), then now
+   and then a soft glow with a faint four-pointed glint brightening over it and dimming again, each
+   in its own time, while its page can be seen */
+.invite__star {
+  position: absolute;
+  width: 3.4%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  background:
+    radial-gradient(circle, rgba(255, 252, 242, 0.95) 0 5%, rgba(236, 218, 255, 0.5) 13%, rgba(196, 168, 255, 0.14) 30%, transparent 52%),
+    linear-gradient(to right, transparent 18%, rgba(255, 244, 228, 0.55) 50%, transparent 82%) center / 100% 5% no-repeat,
+    linear-gradient(to bottom, transparent 18%, rgba(255, 244, 228, 0.55) 50%, transparent 82%) center / 5% 100% no-repeat;
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.invite__lettering--live .invite__star {
+  animation: invite-twinkle var(--twinkle-time) ease-in-out var(--twinkle-delay) infinite;
+}
+
+@keyframes invite-twinkle {
+  0%,
+  34%,
+  100% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  14% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 /* light added over a page built from layers, such as the arch's rim on the ceremony page */
 .invite__scene--light {
   mix-blend-mode: screen;
@@ -748,6 +840,32 @@ body {
   );
 }
 
+/* the glint sliding down the invitation's gilded pillar and balcony: a narrow band of light, a
+   little aslant, travelling from the top of the picture to the bottom (as background-position
+   runs from 0% 100% to 0% 0%) */
+.invite__shine--down {
+  background-image: linear-gradient(
+    165deg,
+    transparent 46.5%,
+    rgba(255, 206, 128, 0.22) 48.8%,
+    rgba(255, 238, 196, 0.62) 50%,
+    rgba(255, 206, 128, 0.22) 51.2%,
+    transparent 53.5%
+  );
+  background-size: 100% 260%;
+}
+
+.invite__shine--down.invite__shine--glow {
+  background-image: linear-gradient(
+    165deg,
+    transparent 45%,
+    rgba(255, 196, 120, 0.18) 48.2%,
+    rgba(255, 216, 150, 0.42) 50%,
+    rgba(255, 196, 120, 0.18) 51.8%,
+    transparent 55%
+  );
+}
+
 /* the glow that passes over the names: a soft, brightened copy of their light */
 
 .invite__glow img {
@@ -766,6 +884,55 @@ body {
 /* the ceremony page's rising golden specks: only light added to the picture */
 .invite__sparkles {
   mix-blend-mode: screen;
+}
+
+/* the dark smoky haze behind the invitation's wording: a colour the sky is multiplied by (white
+   where it leaves it as it is), so it can only darken it */
+.invite__haze {
+  position: relative;
+  mix-blend-mode: multiply;
+}
+
+.invite__haze img {
+  position: absolute;
+  display: block;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+/* the lotus between Radha's and Krishna's hands on the invitation: its glow and the specks
+   rising from it only add light, the glow swelling and fading slowly, like a breath (paused
+   while it is not shown) */
+.invite__lotus {
+  mix-blend-mode: screen;
+}
+
+.invite__lotus-glow {
+  transform-origin: 50% 50%;
+  animation: lotus-breathe 4.2s ease-in-out infinite;
+}
+
+.invite__lotus:not(.invite__breeze--on) .invite__lotus-glow {
+  animation-play-state: paused;
+}
+
+.invite__lotus-sparkles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes lotus-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
 }
 
 /* out-of-focus flowers close to us, tucked into the bottom corners */

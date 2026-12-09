@@ -1,0 +1,98 @@
+{
+ "layers": [
+  {
+   "name": "pillar",
+   "file": "festivities-pillar.webp",
+   "x": 0.0,
+   "y": -0.055,
+   "w": 1.0,
+   "h": 0.987
+  },
+  {
+   "name": "water",
+   "file": "festivities-water.webp",
+   "x": 0.0,
+   "y": 0.8675,
+   "w": 1.0,
+   "h": 0.1325
+  },
+  {
+   "name": "ledge",
+   "file": "festivities-ledge.webp",
+   "x": 0.34933,
+   "y": 0.81,
+   "w": 0.25422,
+   "h": 0.016
+  },
+  {
+   "name": "krishna",
+   "file": "festivities-krishna.webp",
+   "x": 0.56,
+   "y": 0.488,
+   "w": 0.44,
+   "h": 0.399
+  },
+  {
+   "name": "swan",
+   "file": "festivities-swan.webp",
+   "x": 0.90311,
+   "y": 0.8305,
+   "w": 0.09422,
+   "h": 0.072
+  },
+  {
+   "name": "lotus",
+   "file": "festivities-lotus.webp",
+   "x": 0.44356,
+   "y": 0.8525,
+   "w": 0.34578,
+   "h": 0.1295
+  },
+  {
+   "name": "radha",
+   "file": "festivities-radha.webp",
+   "x": 0.0,
+   "y": 0.613,
+   "w": 0.50933,
+   "h": 0.354
+  },
+  {
+   "name": "near",
+   "file": "festivities-near.webp",
+   "x": 0.0,
+   "y": 0.8505,
+   "w": 1.0,
+   "h": 0.1495
+  }
+ ],
+ "lotus": [
+  {
+   "file": "festivities-lotus-1.webp",
+   "x": 0.44356,
+   "y": 0.8525,
+   "w": 0.10133,
+   "h": 0.022
+  },
+  {
+   "file": "festivities-lotus-2.webp",
+   "x": 0.50222,
+   "y": 0.876,
+   "w": 0.14578,
+   "h": 0.032
+  },
+  {
+   "file": "festivities-lotus-3.webp",
+   "x": 0.75733,
+   "y": 0.8795,
+   "w": 0.024,
+   "h": 0.0085
+  },
+  {
+   "file": "festivities-lotus-4.webp",
+   "x": 0.75822,
+   "y": 0.9695,
+   "w": 0.03111,
+   "h": 0.0125
+  }
+ ]
+}

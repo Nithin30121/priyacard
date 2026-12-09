@@ -1,0 +1,158 @@
+{
+ "lines": [
+  {
+   "file": "festivities-text-1.webp",
+   "x": 0.31111,
+   "y": 0.036,
+   "w": 0.21778,
+   "h": 0.0285,
+   "row": 0,
+   "flower": [
+    0.374,
+    0.541
+   ]
+  },
+  {
+   "file": "festivities-text-2.webp",
+   "x": 0.20267,
+   "y": 0.06,
+   "w": 0.42222,
+   "h": 0.068,
+   "row": 1
+  },
+  {
+   "file": "festivities-text-3.webp",
+   "x": 0.17067,
+   "y": 0.116,
+   "w": 0.45511,
+   "h": 0.056,
+   "row": 2
+  },
+  {
+   "file": "festivities-text-4.webp",
+   "x": 0.256,
+   "y": 0.17,
+   "w": 0.32978,
+   "h": 0.029,
+   "row": 3,
+   "flower": [
+    0.4,
+    0.517
+   ]
+  },
+  {
+   "file": "festivities-text-5.webp",
+   "x": 0.29867,
+   "y": 0.2085,
+   "w": 0.46222,
+   "h": 0.056,
+   "row": 4
+  },
+  {
+   "file": "festivities-text-6.webp",
+   "x": 0.10489,
+   "y": 0.268,
+   "w": 0.68444,
+   "h": 0.024,
+   "row": 5,
+   "flower": [
+    0.456,
+    0.515
+   ]
+  },
+  {
+   "file": "festivities-text-7.webp",
+   "x": 0.128,
+   "y": 0.289,
+   "w": 0.63644,
+   "h": 0.057,
+   "row": 6
+  },
+  {
+   "file": "festivities-text-8.webp",
+   "x": 0.11378,
+   "y": 0.348,
+   "w": 0.66222,
+   "h": 0.024,
+   "row": 7,
+   "flower": [
+    0.458,
+    0.519
+   ]
+  },
+  {
+   "file": "festivities-text-9.webp",
+   "x": 0.064,
+   "y": 0.368,
+   "w": 0.70044,
+   "h": 0.067,
+   "row": 8
+  },
+  {
+   "file": "festivities-text-10.webp",
+   "x": 0.10756,
+   "y": 0.4295,
+   "w": 0.672,
+   "h": 0.023,
+   "row": 9,
+   "flower": [
+    0.46,
+    0.521
+   ]
+  },
+  {
+   "file": "festivities-text-11.webp",
+   "x": 0.13067,
+   "y": 0.4545,
+   "w": 0.63733,
+   "h": 0.061,
+   "row": 10
+  },
+  {
+   "file": "festivities-text-12.webp",
+   "x": 0.26578,
+   "y": 0.52,
+   "w": 0.34933,
+   "h": 0.0245,
+   "row": 11,
+   "flower": [
+    0.433,
+    0.534
+   ]
+  }
+ ],
+ "icons": [
+  {
+   "file": "festivities-icon-1.webp",
+   "x": 0.10222,
+   "y": 0.209,
+   "w": 0.14933,
+   "h": 0.0565,
+   "row": 4
+  },
+  {
+   "file": "festivities-icon-2.webp",
+   "x": 0.12889,
+   "y": 0.286,
+   "w": 0.12444,
+   "h": 0.068,
+   "row": 6
+  },
+  {
+   "file": "festivities-icon-3.webp",
+   "x": 0.11733,
+   "y": 0.37,
+   "w": 0.15644,
+   "h": 0.07,
+   "row": 8
+  },
+  {
+   "file": "festivities-icon-4.webp",
+   "x": 0.11467,
+   "y": 0.445,
+   "w": 0.16889,
+   "h": 0.0765,
+   "row": 10
+  }
+ ]
+}

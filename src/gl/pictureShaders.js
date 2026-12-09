@@ -194,6 +194,46 @@ void main() {
 }
 `
 
+/** The invitation's breeze: its flowers swaying (just as NIGHT_BREEZE's) and Radha's dupatta,
+ *  its sheer loose end lifting and rippling, light sliding over its folds.
+ *  Map: g = how freely each flower and leaf may sway, r = the dupatta's fabric, b = how freely
+ *  each part of it may move (most at its loose end, none where it lies on her shoulder and arm). */
+export const INVITATION_BREEZE = /* glsl */ `${COMMON}
+void main() {
+  float t = uTime;
+  vec2 p = vec2(vUv.x, vUv.y * uAspect);       // square units: 1 = the picture's width
+  vec3 m = texture2D(uMap, vUv).rgb;
+  float wind = uWind;
+
+  // --- flowers and leaves in the breeze, blowing from the left (as NIGHT_BREEZE)
+  float phase = dot(p, vec2(2.6, 1.6));
+  float sway = sin(t * 1.15 - phase) * 0.72 + sin(t * 0.62 - phase * 0.5 + 1.3) * 0.28;
+  vec2 lean = vec2(1.0, 0.22) * (wind * 0.75 + sway * (0.4 + 0.6 * wind));
+  vec2 shift = m.g * lean * 0.0088;
+
+  // --- the dupatta: soft folds running down it, away from her shoulder, the cloth rising and
+  // falling across them as they pass, and the whole loose end lifting a little to the right as
+  // the breeze swells and settling again (in square units, then into the picture's own)
+  vec2 down = vec2(0.5, 0.866);
+  vec2 across = vec2(down.y, -down.x);
+  float fold = dot(p, down) * 95.0 - t * 1.7 + noise(p * 9.0 + t * 0.2) * 2.0;
+  float swell = sin(t * 0.55 + 0.7) * 0.6 + sin(t * 0.93 + 2.0) * 0.4;
+  vec2 cloth = across * sin(fold) * 0.0024 * (0.7 + 0.3 * noise(p * 7.0 - t * 0.3))
+             + vec2(0.8, -0.35) * (swell * (0.45 + 0.55 * wind) + wind * 0.4) * 0.0045;
+  shift += m.b * vec2(cloth.x, cloth.y / uAspect);
+
+  vec2 uv = clamp(vUv - shift, vec2(0.0), vec2(1.0));
+  vec3 col = texture2D(uImage, uv).rgb;
+
+  // light sliding slowly down the fabric's folds as they move
+  float sheen = sin(dot(p, down) * 38.0 - t * 1.1 + noise(p * 6.0 - t * 0.15) * 2.5);
+  col *= 1.0 + m.r * (smoothstep(0.3, 1.0, sheen) * 0.07 - 0.015);
+
+  float a = smoothstep(0.0, 0.06, max(m.r, max(m.g, m.b)));
+  gl_FragColor = vec4(col * a, a);           // premultiplied: only the moving parts are drawn
+}
+`
+
 /** The venue page's waterfall: the sheet pouring from the pavilion's lip, the thin cascades from
  *  under the lily pads, and the white water where they meet the pond.
  *  Map: r = falling water, g = the white water at its foot, b = how far the falling water slides
