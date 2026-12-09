@@ -19,9 +19,10 @@ function loadImage(src) {
  * `wind` (optional) is a Framer Motion value from 0 (calm) to 1 (a gust). `controlRef`
  * (optional) is given `ripple(clientX, clientY, strength)`, which starts rings spreading from that
  * point on the screen (for shaders that draw them), and `rippleAt(u, v, strength)`, the same at a
- * place on the picture (fractions of its width and height).
+ * place on the picture (fractions of its width and height). `style` (optional) places a canvas
+ * that covers only part of the picture.
  */
-export default function LivingPicture({ src, mapSrc, fragment, active, wind, className, controlRef }) {
+export default function LivingPicture({ src, mapSrc, fragment, active, wind, className, style, controlRef }) {
   const canvasRef = useRef(null)
   const rendererRef = useRef(null)
   const [ready, setReady] = useState(false)
@@ -87,7 +88,7 @@ export default function LivingPicture({ src, mapSrc, fragment, active, wind, cla
     <canvas
       ref={canvasRef}
       className={className}
-      style={{ opacity: drawn ? 1 : 0 }}
+      style={{ ...style, opacity: drawn ? 1 : 0 }}
       aria-hidden="true"
     />
   )

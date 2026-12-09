@@ -1,0 +1,76 @@
+{
+ "layers": [
+  {
+   "name": "garden",
+   "file": "venue-garden.webp",
+   "x": 0.0,
+   "y": 0.2605,
+   "w": 0.728,
+   "h": 0.7135
+  },
+  {
+   "name": "water",
+   "file": "venue-water.webp",
+   "x": 0.0,
+   "y": 0.8365,
+   "w": 1.0,
+   "h": 0.1635
+  },
+  {
+   "name": "pavilion",
+   "file": "venue-pavilion.webp",
+   "x": 0.14133,
+   "y": 0.3425,
+   "w": 0.85867,
+   "h": 0.5835
+  },
+  {
+   "name": "birds",
+   "file": "venue-birds.webp",
+   "x": 0.12889,
+   "y": 0.5925,
+   "w": 0.37778,
+   "h": 0.289
+  },
+  {
+   "name": "lotus",
+   "file": "venue-lotus.webp",
+   "x": 0.00089,
+   "y": 0.743,
+   "w": 0.99822,
+   "h": 0.257
+  },
+  {
+   "name": "arch",
+   "file": "venue-arch.webp",
+   "x": 0.0,
+   "y": 0.0,
+   "w": 1.0,
+   "h": 0.3135
+  },
+  {
+   "name": "emblem",
+   "file": "venue-emblem.webp",
+   "x": 0.20533,
+   "y": 0.1855,
+   "w": 0.58044,
+   "h": 0.0735
+  }
+ ],
+ "falls": {
+  "file": "venue-falls.webp",
+  "map": "venue-falls-map.png",
+  "x": 0.49778,
+  "y": 0.77,
+  "w": 0.4,
+  "h": 0.17
+ },
+ "breeze": {
+  "file": "venue-breeze.webp",
+  "map": "venue-breeze-map.png",
+  "x": 0,
+  "y": 0,
+  "w": 1,
+  "h": 0.645
+ }
+}

@@ -193,3 +193,63 @@ void main() {
   gl_FragColor = vec4(col * a, a);           // premultiplied: only the moving parts are drawn
 }
 `
+
+/** The venue page's waterfall: the sheet pouring from the pavilion's lip, the thin cascades from
+ *  under the lily pads, and the white water where they meet the pond.
+ *  Map: r = falling water, g = the white water at its foot, b = how far the falling water slides
+ *  (none at the lip, so the stone above is never drawn down into it). */
+export const WATERFALL = /* glsl */ `${COMMON}
+// now and then, in a few places, a point of light flashes and fades (p in cells, t in seconds)
+float twinkle(vec2 p, float t) {
+  vec2 cell = floor(p);
+  float h = hash(cell);
+  vec2 at = vec2(hash(cell + 7.13), hash(cell + 3.71)) - 0.5;
+  float d = length(fract(p) - 0.5 - at * 0.5);
+  float beat = fract(t * (0.3 + 0.35 * h) + h * 11.0);
+  float flash = smoothstep(0.0, 0.06, beat) * (1.0 - smoothstep(0.06, 0.32, beat));
+  float point = smoothstep(0.13, 0.0, d) + 0.35 * smoothstep(0.38, 0.0, d);
+  return flash * point * step(0.62, hash(cell + 1.37));
+}
+
+void main() {
+  vec4 m = texture2D(uMap, vUv);
+  float fall = m.r;
+  float foam = m.g;
+  float a = max(fall, foam);
+  if (a < 0.004) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+  vec2 sq = vec2(vUv.x, vUv.y * uAspect); // square units: 1 = the width of the falls
+
+  // the water itself pouring down: two copies of it, half a beat apart, each sliding a little way
+  // down while it fades in and out, so the water streams on and never jumps back; each strand
+  // a little out of step with its neighbours, so the whole sheet never pulses as one
+  float t = uTime * 1.7 + noise(vec2(vUv.x * 22.0, 3.7)) * 2.0;
+  float p1 = fract(t);
+  float p2 = fract(t + 0.5);
+  float w1 = 1.0 - abs(2.0 * p1 - 1.0);
+  float reach = 0.12 * m.b;
+  vec3 c1 = texture2D(uImage, vUv - vec2(0.0, (p1 - 0.5) * reach)).rgb;
+  vec3 c2 = texture2D(uImage, vUv - vec2(0.0, (p2 - 0.5) * reach)).rgb;
+  vec3 col = mix(c2, c1, w1);
+  float lum = luma(col);
+
+  // light running quickly down the bright strands
+  float run = noise(vec2(sq.x * 64.0, sq.y * 9.0 - uTime * 6.0)) * 0.6
+            + noise(vec2(sq.x * 38.0 + 7.0, sq.y * 5.0 - uTime * 4.2)) * 0.4;
+  col += vec3(0.95, 0.98, 1.0) * smoothstep(0.58, 0.9, run) * smoothstep(0.42, 0.85, lum) * 0.2 * fall;
+
+  // the white water at its foot, churning
+  float churn = noise(vec2(sq.x * 46.0 + uTime * 0.6, sq.y * 28.0 - uTime * 1.6))
+              * noise(vec2(sq.x * 30.0 - uTime * 0.5, sq.y * 18.0 + uTime * 1.1));
+  col += vec3(1.0) * smoothstep(0.2, 0.55, churn) * smoothstep(0.35, 0.75, lum) * 0.22 * foam;
+
+  // and a soft white sparkle here and there on it
+  float glint = twinkle(sq * 24.0, uTime) + twinkle(sq * 34.0 + 17.0, uTime * 1.2);
+  col += vec3(1.0, 0.99, 0.96) * glint * smoothstep(0.45, 0.85, lum) * 0.85;
+
+  a = smoothstep(0.0, 0.08, a);
+  gl_FragColor = vec4(min(col, 1.0) * a, a); // premultiplied: only the water is drawn
+}
+`

@@ -51,11 +51,20 @@ import ceremonyLotusLayout from '../assets/ceremony-lotus.json'
 import ceremonyGlowLayout from '../assets/ceremony-arch-glow.json'
 // The fifth page: the venue and its location.
 import venueUrl from '../assets/venue.webp'
+// the venue page in layers: the sky, then the wording and the scene over it
+import venueBackdropUrl from '../assets/venue-backdrop.webp'
+import venueLayout from '../assets/venue-layers.json'
+import venueTextLayout from '../assets/venue-text.json'
+import venueFallsMapUrl from '../assets/venue-falls-map.png'
+import venueBreezeMapUrl from '../assets/venue-breeze-map.png'
+import venueShineUrl from '../assets/venue-plaque-shine.webp'
+import venueShineGlowUrl from '../assets/venue-plaque-shine-glow.webp'
+import venueLotusLayout from '../assets/venue-lotus.json'
 import LivingPicture from './LivingPicture.jsx'
-import PetalFall from './PetalFall.jsx'
+import PetalFall, { WISTERIA } from './PetalFall.jsx'
 import PondPetals from './PondPetals.jsx'
 import RisingSparkles from './RisingSparkles.jsx'
-import { NIGHT_BREEZE, POND } from '../gl/pictureShaders'
+import { NIGHT_BREEZE, POND, WATERFALL } from '../gl/pictureShaders'
 
 // The night breeze on the festivities page: gusts that build slowly and ease away (0 calm → 1 a
 // gust), one cycle every 20 seconds.
@@ -91,11 +100,12 @@ const FAMILIES_TEXT = familiesTextLayout.lines.map((line) => ({
 // the ceremony page's layers (arch, water, lotus, couple, back to front) and its wording, piece
 // by piece, top to bottom, each where it sits on the picture
 const CEREMONY_FILES = import.meta.glob('../assets/ceremony-*.webp', { eager: true, import: 'default' })
-const placed = (piece) => ({
+const placedIn = (files) => (piece) => ({
   ...piece,
-  src: CEREMONY_FILES[`../assets/${piece.file}`],
+  src: files[`../assets/${piece.file}`],
   box: { left: `${piece.x * 100}%`, top: `${piece.y * 100}%`, width: `${piece.w * 100}%`, height: `${piece.h * 100}%` },
 })
+const placed = placedIn(CEREMONY_FILES)
 const CEREMONY_LAYERS = ceremonyLayout.layers.map(placed)
 // (it travels with the arch as the page comes and goes)
 const CEREMONY_GLOW = { ...placed(ceremonyGlowLayout), name: 'arch' }
@@ -122,6 +132,40 @@ const CEREMONY_LOTUS = ceremonyLotusLayout.pieces.map((piece, i) => {
   }
 })
 const CEREMONY_TEXT = ceremonyTextLayout.lines.map(placed)
+
+// the venue page's layers (the garden, the pond, the pavilion, the birds, the lotus, the arch and
+// the venue's emblem, back to front) over its sky, and its wording, piece by piece, top to bottom
+// (the plaque round the QR code as it is, the rest as light), each where it sits on the picture
+const VENUE_FILES = import.meta.glob('../assets/venue-*.webp', { eager: true, import: 'default' })
+const placedVenue = placedIn(VENUE_FILES)
+const VENUE_LAYERS = venueLayout.layers.map(placedVenue)
+const VENUE_TEXT = venueTextLayout.lines.map(placedVenue)
+const VENUE_PLAQUE = placedVenue(venueTextLayout.plaque)
+// the venue page's falling water (the sheet behind the lotus, the cascades beneath it and the
+// white water at its foot), drawn flowing over the pavilion
+const VENUE_FALLS = placedVenue(venueLayout.falls)
+// the venue page's flowers in the breeze (the wisteria on the arch and over the pavilion, the pink
+// blossom tree): the top of the page as it shows at rest, drawn swaying over it
+const VENUE_BREEZE = placedVenue(venueLayout.breeze)
+// Rocking lotus: each lotus flower on the venue page, with its stem, rocks gently about the foot of
+// its stem, each in its own time and by its own few degrees, while the lily pads stay where they
+// float
+const VENUE_LOTUS_REST = placedVenue(venueLotusLayout.rest)
+const VENUE_LOTUS = venueLotusLayout.pieces.map((piece, i) => {
+  const tilt = 2.8 + unit(i + 40, 5) * 1.2
+  return {
+    ...placedVenue(piece),
+    rock: {
+      transformOrigin: `${piece.ox * 100}% ${piece.oy * 100}%`,
+      '--tilt': `${tilt.toFixed(2)}deg`,
+      '--tilt-2': `${(tilt * 0.45).toFixed(2)}deg`,
+      '--rock-time': `${(3.6 + unit(i + 40, 1) * 2.4).toFixed(2)}s`,
+      '--rock-time-2': `${(5.8 + unit(i + 40, 2) * 3.2).toFixed(2)}s`,
+      '--rock-delay': `${(-unit(i + 40, 3) * 6).toFixed(2)}s`,
+      '--rock-delay-2': `${(-unit(i + 40, 4) * 9).toFixed(2)}s`,
+    },
+  }
+})
 
 // Unveiling the ceremony page's wording, each time the page arrives: the peacock feather floats
 // down, rocking like a falling leaf, and the ornament beneath it opens out from its middle; "The
@@ -164,6 +208,49 @@ const CEREMONY_UNVEIL = [
   openOut(3.55),
 ]
 
+// Unveiling the venue page's wording, each time the page arrives, in the same spirit: the peacock
+// feather floats down like a falling leaf and the ornament beneath it opens out; "Venue &
+// Location" is written in by a soft sweep and its ornament opens out; the venue's golden emblem
+// rises; the pin drops in with a small bounce; the venue's name, two lines, and its city rise one
+// after another; the ornament beneath them opens out; last, the plaque round the QR code opens
+// out. One entry per piece of venue-text.json, top to bottom, then the emblem and the plaque.
+const VENUE_UNVEIL = [
+  CEREMONY_UNVEIL[0],
+  openOut(1.0),
+  CEREMONY_UNVEIL[2],
+  openOut(2.0),
+  {
+    from: { opacity: 0, y: '-70%' },
+    to: { opacity: [0, 1, 1, 1], y: ['-70%', '0%', '-14%', '0%'] },
+    transition: { duration: 0.85, delay: 2.6, times: [0, 0.55, 0.78, 1], ease: ['easeIn', 'easeOut', 'easeIn'] },
+  },
+  riseUp(2.9),
+  riseUp(3.12),
+  riseUp(3.34),
+  openOut(3.7),
+]
+const VENUE_EMBLEM_UNVEIL = {
+  from: { opacity: 0, y: 22 },
+  to: { opacity: 1, y: 0 },
+  transition: { duration: 1.1, delay: 2.15, ease: [0.22, 0.6, 0.3, 1] },
+}
+const VENUE_PLAQUE_UNVEIL = {
+  from: { opacity: 0, scale: 0.86 },
+  to: { opacity: 1, scale: 1 },
+  transition: { duration: 0.95, delay: 4.0, ease: UNVEIL_EASE },
+}
+// a glint of light sweeping across the plaque's gold (its frame, the QR code and its words) every
+// few seconds, once it has been unveiled, shaped by it as the shine on "Wedding" is by its letters
+const VENUE_SHINE = [
+  ['invite__shine invite__shine--glow', venueShineGlowUrl],
+  ['invite__shine', venueShineUrl],
+].map(([className, url]) => ({ className, mask: { WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` } }))
+// a few lilac petals drifting down from the wisteria: from above the arch's two sides, small (as a
+// wisteria's petals are), in a lighter breeze than the invitation's, so those from the right stay
+// on the page a while
+const VENUE_PETALS_FROM = [[-0.04, 0.3], [0.55, 0.95]]
+const VENUE_SHINE_TIMING = { duration: 1.7, ease: 'easeInOut', repeat: Infinity, repeatDelay: 5, delay: 5.3 }
+
 // Pop-up book: as the ceremony page comes and goes, its layers move at their own speeds, the
 // nearer the faster. The backdrop and its wording go with the page, then the arch, the water, the
 // couple and, nearest of all, the lotus. Each lags behind as the page arrives and runs ahead as it
@@ -173,6 +260,11 @@ const CEREMONY_UNVEIL = [
 const PAGE_STOPS = [0, 1, 2, 3, 4]
 
 const POP = { arch: [5, -3], water: [9, -6], couple: [13, -9], lotus: [20, -14] }
+// The venue page, the same way: the sky, its wording and the venue's emblem go with the page; then
+// the garden, the pond, the pavilion, its birds (a touch behind it) and, nearest of all, the
+// lotus. The arch, hanging over the wording, runs ahead instead: it drops into place from above
+// and settles like a garland
+const VENUE_POP = { arch: [-5, 3], garden: [5, -3], water: [8, -5], pavilion: [11, -7], birds: [12, -8], lotus: [18, -12] }
 const POP_SPRING = { stiffness: 140, damping: 16, mass: 1 }
 
 // Rise from the water: each line of the lotus page's wording floats up and settles, top to
@@ -237,6 +329,18 @@ export const invitationAssets = [
   ...CEREMONY_LOTUS.map((l) => l.src),
   CEREMONY_GLOW.src,
   ...CEREMONY_TEXT.map((l) => l.src),
+  venueBackdropUrl,
+  ...VENUE_LAYERS.map((l) => l.src),
+  ...VENUE_TEXT.map((l) => l.src),
+  VENUE_PLAQUE.src,
+  VENUE_FALLS.src,
+  venueFallsMapUrl,
+  VENUE_BREEZE.src,
+  venueBreezeMapUrl,
+  venueShineUrl,
+  venueShineGlowUrl,
+  VENUE_LOTUS_REST.src,
+  ...VENUE_LOTUS.map((l) => l.src),
   ...pageArt,
 ]
 
@@ -252,6 +356,55 @@ export const invitationAssets = [
  */
 export default function Invitation({ onSettled, onPage }) {
   const reduce = useReducedMotion()
+  // a piece of the venue page's wording, unveiled as the page arrives (simply there for reduced
+  // motion)
+  const venueUnveiled = (piece, unveil, className) =>
+    reduce ? (
+      <img key={piece.file} className={className} src={piece.src} alt="" draggable="false" style={piece.box} />
+    ) : (
+      <motion.img
+        key={piece.file}
+        className={[className, unveil.sweep && 'invite__sweep'].filter(Boolean).join(' ') || undefined}
+        src={piece.src}
+        alt=""
+        draggable="false"
+        style={{ ...piece.box, transformOrigin: unveil.origin ?? '50% 50%' }}
+        initial={unveil.from}
+        animate={venueShown ? unveil.to : unveil.from}
+        transition={venueShown ? unveil.transition : { duration: 0 }}
+      />
+    )
+  // the venue page's layers that move by themselves (for all but reduced motion): the pavilion,
+  // its waterfall pouring down with a soft white sparkle; the lotus, each flower rocking on the
+  // water; both while the page can be seen
+  const venueMoving = (layer) => {
+    if (layer.name === 'pavilion')
+      return (
+        <>
+          <img className="invite__scene-pavilion" src={layer.src} alt="" draggable="false" style={layer.box} />
+          <LivingPicture
+            className="invite__living invite__falls"
+            style={VENUE_FALLS.box}
+            src={VENUE_FALLS.src}
+            mapSrc={venueFallsMapUrl}
+            fragment={WATERFALL}
+            active={venueInView}
+          />
+        </>
+      )
+    if (layer.name === 'lotus')
+      return (
+        <>
+          <img className="invite__scene-lotus" src={VENUE_LOTUS_REST.src} alt="" draggable="false" style={VENUE_LOTUS_REST.box} />
+          {VENUE_LOTUS.map((piece) => (
+            <div key={piece.file} className="invite__rock" style={{ ...piece.box, ...piece.rock }}>
+              <img src={piece.src} alt="" draggable="false" />
+            </div>
+          ))}
+        </>
+      )
+    return null
+  }
   const scrollRef = useRef(null)
   const pageRef = useRef(0)
   // Scrolling is held until the card has come to rest, so the arrival is never interrupted.
@@ -263,11 +416,14 @@ export default function Invitation({ onSettled, onPage }) {
   const [inviteInView, setInviteInView] = useState(true)
   const [festivitiesInView, setFestivitiesInView] = useState(false)
   const [ceremonyInView, setCeremonyInView] = useState(false)
+  const [venueInView, setVenueInView] = useState(false)
+  const [venueSettled, setVenueSettled] = useState(false)
   // the lotus page's wording rises from the water on each arrival; it goes back under (out of
   // sight) once the page is fully off screen, so it is ready to rise again
   const [familiesShown, setFamiliesShown] = useState(false)
   // the same for the ceremony page's wording, which is unveiled on each arrival
   const [ceremonyShown, setCeremonyShown] = useState(false)
+  const [venueShown, setVenueShown] = useState(false)
   // how many pages lie fully covered, a page or more under the one in view: those are not drawn
   // at all (the page just under stays drawn, ready to be uncovered by a swipe back)
   const [buried, setBuried] = useState(0)
@@ -294,8 +450,9 @@ export default function Invitation({ onSettled, onPage }) {
   // a petal settling on the pond rings the water too
   const landPetal = (u, v, strength) => pondRef.current?.rippleAt(u, v, strength)
 
-  // the breeze, while a page with flowers in it can be seen (the invitation, the festivities)
-  const breezy = inviteInView || festivitiesInView
+  // the breeze, while a page with flowers in it can be seen (the invitation, the festivities, the
+  // venue)
+  const breezy = inviteInView || festivitiesInView || venueInView
   const wind = useMotionValue(GUSTS[0])
   useEffect(() => {
     if (reduce || !breezy) return
@@ -360,10 +517,14 @@ export default function Invitation({ onSettled, onPage }) {
     setInviteInView(v < 0.999)
     setFestivitiesInView(v > 1.001 && v < 2.999)
     setCeremonyInView(v > 2.001 && v < 3.999)
+    setVenueInView(v > 3.001)
+    setVenueSettled(v > 3.995)
     if (v > 0.55 && v < 1.45) setFamiliesShown(true)
     else if (v < 0.2 || v > 1.8) setFamiliesShown(false)
     if (v > 2.55 && v < 3.45) setCeremonyShown(true)
     else if (v < 2.2 || v > 3.8) setCeremonyShown(false)
+    if (v > 3.55) setVenueShown(true)
+    else if (v < 3.2) setVenueShown(false)
     const page = Math.round(v)
     if (page !== pageRef.current) {
       pageRef.current = page
@@ -710,7 +871,78 @@ export default function Invitation({ onSettled, onPage }) {
       >
         <div className="invite__fill" style={{ backgroundImage: `url(${venueUrl})` }} aria-hidden="true" />
         <motion.div className="invite__frame" style={{ scale: venue.scale, opacity: venue.opacity }}>
-          <img className="invite__art" src={venueUrl} alt="" draggable="false" />
+          <img className="invite__art" src={venueBackdropUrl} alt="" draggable="false" />
+          {/* the wording on the sky, unveiled piece by piece as the page arrives: the plaque round
+              the QR code as it is, the rest as light */}
+          <div className="invite__layer invite__lettering" aria-hidden="true">
+            {venueUnveiled(VENUE_PLAQUE, VENUE_PLAQUE_UNVEIL)}
+            {!reduce &&
+              venueShown &&
+              VENUE_SHINE.map(({ className, mask }) => (
+                <motion.div
+                  key={className}
+                  className={className}
+                  style={{ ...VENUE_PLAQUE.box, ...mask }}
+                  initial={{ backgroundPosition: '100% 0%' }}
+                  animate={{ backgroundPosition: '0% 0%' }}
+                  transition={VENUE_SHINE_TIMING}
+                />
+              ))}
+          </div>
+          <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
+            {VENUE_TEXT.map((piece, i) => venueUnveiled(piece, VENUE_UNVEIL[i] ?? riseUp(2.9 + i * 0.2)))}
+          </div>
+          {/* the garden, the pond, the pavilion, the birds, the lotus, the arch and the emblem,
+              back to front, each coming at its own speed like the layers of a pop-up book (the
+              emblem goes with the wording) */}
+          <div
+            className={`invite__layer invite__scene${venueInView && !reduce ? ' invite__scene--live' : ''}`}
+            aria-hidden="true"
+          >
+            {VENUE_LAYERS.map((layer) =>
+              VENUE_POP[layer.name] ? (
+                <PopLayer key={layer.name} layer={layer} pop={VENUE_POP[layer.name]} at={at} page={4} reduce={reduce}>
+                  {!reduce && venueMoving(layer)}
+                </PopLayer>
+              ) : (
+                <div key={layer.name} className="invite__scene-plane">
+                  {layer.name === 'emblem' ? (
+                    venueUnveiled(layer, VENUE_EMBLEM_UNVEIL, 'invite__scene-emblem')
+                  ) : (
+                    <img className={`invite__scene-${layer.name}`} src={layer.src} alt="" draggable="false" style={layer.box} />
+                  )}
+                </div>
+              ),
+            )}
+            {/* the wisteria and blossoms swaying in the breeze, once the page has settled (the
+                arch and the pavilion are still while it does: it fades in after them, and goes
+                as soon as the page moves); none for reduced motion */}
+            {!reduce && (
+              <div className={`invite__scene-plane invite__breeze${venueSettled ? ' invite__breeze--on' : ''}`}>
+                <LivingPicture
+                  className="invite__living invite__falls"
+                  style={VENUE_BREEZE.box}
+                  src={VENUE_BREEZE.src}
+                  mapSrc={venueBreezeMapUrl}
+                  fragment={NIGHT_BREEZE}
+                  active={venueSettled}
+                  wind={wind}
+                />
+              </div>
+            )}
+          </div>
+          {/* a few wisteria petals drifting down over it all; none for reduced motion */}
+          {!reduce && (
+            <PetalFall
+              className="invite__petals"
+              active={venueInView}
+              count={14}
+              breeze={8}
+              palette={WISTERIA}
+              scale={0.85}
+              from={VENUE_PETALS_FROM}
+            />
+          )}
         </motion.div>
       </section>
 
@@ -726,8 +958,8 @@ export default function Invitation({ onSettled, onPage }) {
 /** One layer of a page built up from layers, moving at its own speed as page `page` comes and
  *  goes (see POP), and still for reduced motion. `children`, if any, are shown in place of the
  *  layer's picture (the same picture in pieces). */
-function PopLayer({ layer, at, page, reduce, children }) {
-  const [come, go] = reduce ? [0, 0] : POP[layer.name]
+function PopLayer({ layer, pop = POP[layer.name], at, page, reduce, children }) {
+  const [come, go] = reduce ? [0, 0] : pop
   const lag = useTransform(at, [page - 1, page, page + 1], [come, 0, go])
   const settle = useSpring(lag, POP_SPRING)
   const y = useTransform(settle, (v) => `${v}%`)

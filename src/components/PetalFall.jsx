@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 // Soft pink petals drifting down: each sways from side to side, turns and tumbles as it falls
 // (its width shrinking and growing as it flips over), carried a little to one side by the breeze.
 // Nearer petals are larger, faster and a little out of focus; farther ones small and slow.
+// The same fall, in other colours, brings lilac wisteria petals down on the venue page.
 
 export const COLORS = [
   // [base, middle, tip]: the pinks of the card's own blossoms, pale enough to show on its sky
@@ -10,9 +11,22 @@ export const COLORS = [
   ['#e45e92', '#ffadc8', '#fff4f8'],
   ['#f28bb0', '#ffd0df', '#ffffff'],
 ]
+// the fine edge that keeps a pale petal readable against the sky, and the deeper shade of its far
+// side
+const PINK_TINT = { edge: 'rgba(196, 58, 112, 0.45)', back: 'rgba(120, 30, 70, 0.18)' }
+
+// the wisteria's lilacs, for the venue page's purple sky
+export const WISTERIA = {
+  colors: [
+    ['#7d5cc0', '#b497e6', '#e6d9fb'],
+    ['#9474d0', '#c4abef', '#f0e8ff'],
+    ['#a776cc', '#d3b2ee', '#f6ebff'],
+  ],
+  tint: { edge: 'rgba(92, 52, 150, 0.45)', back: 'rgba(60, 30, 110, 0.18)' },
+}
 
 // one petal drawn into a small canvas: a rounded teardrop with a little notch at its tip
-export function petalSprite(colors, blur, back) {
+export function petalSprite(colors, blur, back, tint = PINK_TINT) {
   const S = 96
   const c = document.createElement('canvas')
   c.width = c.height = S
@@ -31,14 +45,14 @@ export function petalSprite(colors, blur, back) {
   grad.addColorStop(1, colors[2])
   g.fillStyle = grad
   g.fill()
-  // a fine rose edge, so a pale petal still reads against the pink sky
+  // a fine edge (rose on the pink petals), so a pale petal still reads against the sky
   g.lineWidth = S * 0.025
-  g.strokeStyle = 'rgba(196, 58, 112, 0.45)'
+  g.strokeStyle = tint.edge
   g.stroke()
   // the far side of a petal is a touch deeper; a soft sheen on the near side
   if (back) {
     g.globalCompositeOperation = 'source-atop'
-    g.fillStyle = 'rgba(120, 30, 70, 0.18)'
+    g.fillStyle = tint.back
     g.fillRect(-S, -S, 2 * S, 2 * S)
   } else {
     g.globalCompositeOperation = 'source-atop'
@@ -51,13 +65,18 @@ export function petalSprite(colors, blur, back) {
   return c
 }
 
-function makePetal(w, h, scatter) {
+// where along the top petals start, as shares of the width: anywhere, or above the flowers they
+// fall from (one of these spans, chosen at random)
+const EVERYWHERE = [[0, 1]]
+
+function makePetal(w, h, scatter, looks, scale, from) {
   const depth = Math.random() // 0 far … 1 near
+  const [x0, x1] = from[Math.floor(Math.random() * from.length)]
   return {
     depth,
-    x: Math.random() * w,
+    x: (x0 + Math.random() * (x1 - x0)) * w,
     y: scatter ? Math.random() * h * 1.1 - h * 0.1 : -30 - Math.random() * h * 0.3,
-    size: 14 + Math.pow(depth, 1.5) * 26,            // css px
+    size: (14 + Math.pow(depth, 1.5) * 26) * scale,  // css px
     fall: 26 + depth * 46,                           // px per second
     swayAmp: 14 + Math.random() * 26,
     swayRate: 0.5 + Math.random() * 0.7,
@@ -66,32 +85,44 @@ function makePetal(w, h, scatter) {
     angle: Math.random() * Math.PI * 2,
     flipRate: 1.2 + Math.random() * 2.2,
     flipPhase: Math.random() * Math.PI * 2,
-    look: Math.floor(Math.random() * COLORS.length),
+    look: Math.floor(Math.random() * looks),
     alpha: 0.75 + Math.random() * 0.25 - depth * 0.15,
   }
 }
 
 /**
  * A full-size canvas of falling petals, laid over a page. Petals fall only while `active`
- * (and the tab is visible); they fade in when they start.
+ * (and the tab is visible); they fade in when they start. `palette` gives their colours (the pink
+ * blossoms' by default, or WISTERIA), `scale` their size, and `from` the spans of the top they
+ * start from.
  */
-export default function PetalFall({ active, count = 26, breeze = 14, className }) {
+export default function PetalFall({
+  active,
+  count = 26,
+  breeze = 14,
+  palette = null,
+  scale = 1,
+  from = EVERYWHERE,
+  className,
+}) {
   const canvasRef = useRef(null)
   const stateRef = useRef(null)
 
   useEffect(() => {
     const canvas = canvasRef.current
     const ctx = canvas.getContext('2d')
-    const sprites = COLORS.map((c) => ({
-      front: petalSprite(c, 0, false),
-      back: petalSprite(c, 0, true),
-      soft: petalSprite(c, 3, false), // nearest petals, out of focus
+    const colors = palette ? palette.colors : COLORS
+    const tint = palette ? palette.tint : PINK_TINT
+    const sprites = colors.map((c) => ({
+      front: petalSprite(c, 0, false, tint),
+      back: petalSprite(c, 0, true, tint),
+      soft: petalSprite(c, 3, false, tint), // nearest petals, out of focus
     }))
     stateRef.current = { ctx, sprites, petals: null, w: 0, h: 0, dpr: 1 }
     return () => {
       stateRef.current = null
     }
-  }, [])
+  }, [palette])
 
   useEffect(() => {
     const st = stateRef.current
@@ -100,6 +131,7 @@ export default function PetalFall({ active, count = 26, breeze = 14, className }
     let raf = 0
     let last = 0
     let shown = 0 // the whole layer fades in
+    const spawn = (w, h, scatter) => makePetal(w, h, scatter, st.sprites.length, scale, from)
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -111,7 +143,7 @@ export default function PetalFall({ active, count = 26, breeze = 14, className }
         st.dpr = dpr
         canvas.width = Math.round(w * dpr)
         canvas.height = Math.round(h * dpr)
-        if (!st.petals) st.petals = Array.from({ length: count }, () => makePetal(w, h, true))
+        if (!st.petals) st.petals = Array.from({ length: count }, () => spawn(w, h, true))
       }
     }
 
@@ -133,7 +165,7 @@ export default function PetalFall({ active, count = 26, breeze = 14, className }
         p.y += p.fall * dt
         p.x += breeze * (0.4 + p.depth) * dt
         p.angle += p.spin * dt
-        if (p.y > h + 40 || p.x > w + 60) Object.assign(p, makePetal(w, h, false))
+        if (p.y > h + 40 || p.x > w + 60) Object.assign(p, spawn(w, h, false))
         const sway = Math.sin(t * p.swayRate + p.swayPhase) * p.swayAmp
         const flip = Math.cos(t * p.flipRate + p.flipPhase)        // turning over
         const s = sprites[p.look]
@@ -150,7 +182,7 @@ export default function PetalFall({ active, count = 26, breeze = 14, className }
     }
     raf = requestAnimationFrame(frame)
     return () => cancelAnimationFrame(raf)
-  }, [active, count, breeze])
+  }, [active, count, breeze, scale, from])
 
   return <canvas ref={canvasRef} className={className} aria-hidden="true" />
 }

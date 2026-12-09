@@ -403,7 +403,7 @@ body {
 }
 
 .invite__page--venue {
-  --ar: 941 / 1672;
+  --ar: 1125 / 2000;
   background: #4a2560;
 }
 
@@ -474,6 +474,23 @@ body {
 /* the moving parts (water, flowers in the breeze), laid exactly over a page's picture */
 .invite__living {
   transition: opacity 0.6s ease;
+}
+
+/* the venue page's flowers in the breeze: drawn over the arch and the pavilion only while they
+   are at rest, so gone at once when the page moves and back softly once it has settled */
+.invite__breeze {
+  opacity: 0;
+}
+
+.invite__breeze--on {
+  opacity: 1;
+  transition: opacity 0.8s ease 0.9s;
+}
+
+/* a canvas over just part of a picture (the venue page's waterfall and flowers), placed by its style */
+.invite__falls {
+  position: absolute;
+  display: block;
 }
 
 .invite__art--soft {
@@ -593,6 +610,46 @@ body {
   }
 }
 
+/* a lotus flower on the venue page, rocking gently about the foot of its stem (its
+   transform-origin), each in its own time, while its page can be seen: two slow swings out of step
+   with each other, so it never swings like a pendulum */
+.invite__rock {
+  position: absolute;
+}
+
+.invite__scene .invite__rock img {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: inherit;
+}
+
+.invite__scene--live .invite__rock {
+  animation: invite-rock var(--rock-time) ease-in-out var(--rock-delay) infinite alternate;
+}
+
+.invite__scene--live .invite__rock img {
+  animation: invite-rock-again var(--rock-time-2) ease-in-out var(--rock-delay-2) infinite alternate;
+}
+
+@keyframes invite-rock {
+  from {
+    transform: rotate(calc(var(--tilt) * -1));
+  }
+  to {
+    transform: rotate(var(--tilt));
+  }
+}
+
+@keyframes invite-rock-again {
+  from {
+    transform: rotate(calc(var(--tilt-2) * -1));
+  }
+  to {
+    transform: rotate(var(--tilt-2));
+  }
+}
+
 /* light added over a page built from layers, such as the arch's rim on the ceremony page */
 .invite__scene--light {
   mix-blend-mode: screen;
@@ -657,7 +714,8 @@ body {
   mix-blend-mode: screen;
 }
 
-/* the gold light that sweeps across "Wedding" on the lotus page, shaped by its letters */
+/* the gold light that sweeps across "Wedding" on the lotus page, shaped by its letters (and
+   across the QR plaque on the venue page, shaped by its gold) */
 .invite__shine {
   position: absolute;
   mix-blend-mode: screen;

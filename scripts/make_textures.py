@@ -1101,6 +1101,495 @@ def make_ceremony_glow(preview=None):
         Image.fromarray((np.concatenate([ref, out], 1)[:1100] * 255).astype(np.uint8)).resize((1125, 550)).save(preview)
 
 
+
+# The venue page, built from layers like the ceremony page: the sky, the garden (the palace, its
+# trees and flower beds, the blossom tree), the pond, the pavilion, the birds, the lotus, the arch
+# and the venue's golden emblem, with the wording lifted off the picture as light. The picture
+# (venue.webp, 941 x 1672, worked at 1125 x 2000) is followed exactly: the hand-made layers that
+# match it (the pavilion, the arch and its emblem) are used as they are; the birds and the lotus
+# take the hand-made shapes, which sit on the picture's own, in the picture's colours; the rest
+# (the sky, the garden, the pond, the lily pads of the front row) is cut from the picture itself.
+
+VENUE_LAYERS = ("garden", "water", "pavilion", "birds", "lotus", "arch", "emblem")  # back to front
+# where the pond meets the far bank's stone ledge (pixels, by eye); further right it runs behind
+# the pavilion
+VENUE_WATERLINE = [(0, 1684), (165, 1684), (168, 1678), (232, 1678), (236, 1674), (1125, 1674)]
+# the wording on the sky (left, top, right, bottom): below the title it keeps clear of the
+# blossom tree
+VENUE_WORDING = ((170, 40, 960, 560), (230, 560, 960, 1130))
+# the wording's pieces, top to bottom (rows, in pixels): the feather, its ornament, the title, its
+# ornament, the pin, the venue's name (two lines), the city, the ornament; below them the plaque
+VENUE_TEXT_ROWS = ((34, 159), (159, 196), (196, 323), (323, 390), (528, 591), (591, 651), (651, 718),
+                   (718, 778), (778, 840))
+
+
+def venue_picture(W=1125, H=2000):
+    return np.asarray(Image.open(os.path.join(ASSETS, "venue.webp")).convert("RGB").resize((W, H), Image.LANCZOS)).astype(np.float32)
+
+
+def make_venue(src, preview=None):
+    """Makes the venue page's layers from the hand-made ones in the folder `src` (pavilion.webp,
+    birds.webp, lotus.webp, arch.webp: each 1125 x 2000 with transparency, laid over venue.webp):
+      venue-backdrop.webp    the sky alone, what everything else hid filled in smoothly
+      venue-<layer>.webp     each layer, trimmed to what it shows; where each sits, back to front,
+                             in venue-layers.json (fractions of the picture)
+      venue-text-N.webp      the wording, piece by piece, as light on black (added with "screen"),
+                             and venue-plaque.webp, the darker plaque round the QR code (laid on
+                             as it is); where each sits in venue-text.json, top to bottom"""
+    ref = venue_picture()
+    H, W, _ = ref.shape
+    given = {n: np.asarray(Image.open(os.path.join(src, n + ".webp")).convert("RGBA")).astype(np.float32)
+             for n in ("pavilion", "birds", "lotus", "arch")}
+    A = {n: np.where(given[n][..., 3] < 8, 0, given[n][..., 3] / 255) for n in given}  # not their faint haze
+    yy, xx = np.mgrid[0:H, 0:W]
+    h, s_, v = hsv(ref / 255)
+
+    # the arch and, apart from it, the golden emblem of the venue in the middle
+    lab, _ = ndi.label(A["arch"] > 0.02)
+    emblem = np.zeros((H, W), bool)
+    for i, sl in enumerate(ndi.find_objects(lab)):
+        if sl[0].start > 300 and 330 < (sl[0].start + sl[0].stop) / 2 < 560 and 200 < (sl[1].start + sl[1].stop) / 2 < 930:
+            emblem |= lab == i + 1
+    arch_a = A["arch"] * ~emblem
+    emblem_a = A["arch"] * emblem
+
+    # the birds: each hand-made one moved onto the bird in the picture (a few pixels off), in the
+    # picture's colours
+    b = A["birds"] > 0.02
+    lab, _ = ndi.label(ndi.binary_dilation(b, iterations=4))
+    birds_a = np.zeros((H, W), np.float32)
+    for i, sl in enumerate(ndi.find_objects(lab)):
+        mine = (lab[sl] == i + 1) & b[sl]
+        if mine.sum() < 200:
+            continue
+        best = None
+        for dy in range(-20, 21):
+            for dx in range(-20, 21):
+                r = ref[sl[0].start + dy:sl[0].stop + dy, sl[1].start + dx:sl[1].stop + dx]
+                d = np.abs(given["birds"][sl][..., :3] - r)[mine].mean()
+                if best is None or d < best[0]:
+                    best = (d, dx, dy)
+        _, dx, dy = best
+        to = (slice(sl[0].start + dy, sl[0].stop + dy), slice(sl[1].start + dx, sl[1].stop + dx))
+        birds_a[to] = np.maximum(birds_a[to], A["birds"][sl] * (lab[sl] == i + 1))
+
+    # the lotus: the hand-made flowers (with the cluster's own pads), and the front row's lily pads,
+    # which it lacks, cut from the picture by their green (only below the reflections)
+    green = (h >= 55) & (h < 170) & (s_ > 0.22) & (v > 0.18)
+    pads = ndi.binary_opening(green & (yy > 1905), iterations=2)
+    labp, n = ndi.label(pads)
+    pads = np.isin(labp, np.flatnonzero(ndi.sum(pads, labp, range(1, n + 1)) >= 150) + 1)
+    pads = ndi.binary_fill_holes(ndi.binary_closing(pads, iterations=3))
+    lotus_a = np.maximum(A["lotus"], np.clip(ndi.gaussian_filter(pads.astype(np.float32), 0.7), 0, 1))
+
+    # the pavilion: the hand-made one, its see-through gaps (the interior, the trees through its
+    # openings) filled from the picture, and its base where the picture differs (the little
+    # cascades between the lotus pads) taken from the picture
+    pav_a = A["pavilion"].copy()
+    pav_rgb = given["pavilion"][..., :3].copy()
+    gaps = ndi.binary_fill_holes(pav_a > 0.5) & (pav_a < 0.5)
+    pav_rgb[gaps] = ref[gaps]
+    pav_a[gaps] = 1
+    in_front = ndi.binary_dilation((lotus_a > 0.02) | (birds_a > 0.02), iterations=3)
+    apart = np.abs(ndi.gaussian_filter(pav_rgb, (2, 2, 0)) - ndi.gaussian_filter(ref, (2, 2, 0))).mean(-1)
+    redo = ndi.binary_closing((apart > 40) & (pav_a > 0.95) & ~in_front & (yy > 1760), iterations=2) & (pav_a > 0.95)
+    soft = np.clip(ndi.gaussian_filter(redo.astype(np.float32), 1.0), 0, 1)[..., None]
+    pav_rgb = pav_rgb * (1 - soft) + ref * soft
+
+    # the pond: everything below the far bank's waterline; where something in front hides it,
+    # filled in smoothly from the water around
+    line = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(line).polygon(VENUE_WATERLINE + [(W, H), (0, H)], fill=255)
+    water_a = np.clip(ndi.gaussian_filter(np.asarray(line).astype(np.float32) / 255, 0.6), 0, 1)
+    water = water_a > 0.5
+    front = np.maximum.reduce([pav_a, birds_a, lotus_a])
+    water_rgb = smooth_fill(ref, (water & ~ndi.binary_dilation(front > 0.02, iterations=3)).astype(np.float32))
+
+    # the wording's letters: brighter than the sky just around them (as on the ceremony page)
+    others = ndi.binary_dilation((A["arch"] > 0.02) | (A["pavilion"] > 0.02), iterations=6)
+    lum = ref.mean(-1)
+    lift = lum - ndi.median_filter(lum, size=41)
+    box = np.zeros((H, W), bool)
+    for l, t, r, b_ in VENUE_WORDING:
+        box[t:b_, l:r] = True
+    letter = ndi.binary_opening(lift > 14, iterations=1) & ~others & box
+    labl, n = ndi.label(letter)
+    letter &= np.isin(labl, np.flatnonzero(ndi.sum(letter, labl, range(1, n + 1)) >= 8) + 1)
+    letter = ndi.binary_propagation(letter, mask=(lift > 5) & ~others & box)
+    mark = (ndi.distance_transform_edt(~letter) < 18) & box
+    # the plaque round the QR code: a darker shape inside its golden frame, so taken whole
+    labq, n = ndi.label(letter & (yy > 820) & (yy < 1140))
+    frame = labq == np.argmax(ndi.sum(letter, labq, range(1, n + 1))) + 1
+    plaque = ndi.binary_fill_holes(ndi.binary_closing(frame, iterations=3))
+    plaque_a = np.clip(ndi.gaussian_filter(ndi.binary_dilation(plaque, iterations=1).astype(np.float32), 0.7), 0, 1)
+    # only the rows of the wording, and below them only the plaque (not the vine's leaf tips beside
+    # it, nor the end of the emblem's ground line)
+    rows = np.zeros(H, bool)
+    for t, b_ in VENUE_TEXT_ROWS:
+        rows[t:b_] = True
+    letter &= rows[:, None] | ndi.binary_dilation(plaque, iterations=4)
+    mark = (ndi.distance_transform_edt(~letter) < 18) & box
+    mark |= ndi.binary_dilation(plaque, iterations=4)
+
+    # the garden, against the sky: the sky is smooth and never green and joined up in large
+    # stretches; the garden is textured, or a small smooth patch (a dome) walled in by texture.
+    # First the sky where it surely is, filled in behind everything; then the garden is what
+    # differs from it, softly at its edges
+    mu = ndi.uniform_filter(lum, 9)
+    grain = np.sqrt(np.maximum(ndi.uniform_filter(lum ** 2, 9) - mu ** 2, 0))
+    taken = ndi.binary_dilation((A["arch"] > 0.02) | (pav_a > 0.02) | (birds_a > 0.02), iterations=6) | mark
+    sky = (grain < 8) & ~((h > 45) & (h < 200) & (s_ > 0.2)) & (yy < 1640) & ~taken
+    sky = ndi.binary_erosion(sky, iterations=2)
+    labk, n = ndi.label(sky)
+    sky = np.isin(labk, np.flatnonzero(ndi.sum(sky, labk, range(1, n + 1)) >= 2500) + 1)
+    sky_rgb = smooth_fill(ref, sky.astype(np.float32))
+    zone = ((xx < 780) & (yy > 520) & ~water & ~ndi.binary_dilation((pav_a > 0.5) | (birds_a > 0.02), iterations=2)
+            & ~ndi.binary_dilation(mark, iterations=4))
+    garden_a = np.clip((np.sqrt(((ref - sky_rgb) ** 2).sum(-1)) - 10) / 28, 0, 1) * zone
+    solid = garden_a > 0.5
+    holes = ndi.binary_fill_holes(solid) & ~solid
+    labh, n = ndi.label(holes)
+    solid |= np.isin(labh, np.flatnonzero(ndi.sum(holes, labh, range(1, n + 1)) < 2500) + 1)
+    solid |= (yy > 1560) & (xx < 620) & zone                       # the ground: no sky behind it
+    garden_a = np.maximum(garden_a, solid.astype(np.float32)) * zone
+    labg, n = ndi.label(garden_a > 0.3)                            # specks alone in the sky (far
+    lone = np.isin(labg, np.flatnonzero(ndi.sum(garden_a > 0.3, labg, range(1, n + 1)) < 600) + 1)
+    garden_a[ndi.binary_dilation(lone, iterations=2)] = 0          # birds): left in the sky
+
+    # the backdrop: the sky, everything in front of it taken away and filled in smoothly (behind
+    # the wording only its letters: the darker band behind the name and the halo round the plaque
+    # are the sky's own)
+    hidden = (ndi.binary_dilation(garden_a > 0.02, iterations=2) | water
+              | ndi.binary_dilation(pav_a > 0.02, iterations=4) | ndi.binary_dilation(birds_a > 0.02, iterations=6)
+              | ndi.binary_dilation(lotus_a > 0.02, iterations=3) | ndi.binary_dilation(A["arch"] > 0.02, iterations=4)
+              | ndi.binary_dilation(letter, iterations=6) | ndi.binary_dilation(plaque, iterations=3))
+    back = smooth_fill(ref, (~hidden).astype(np.float32))
+    # the garden's colours without the sky mixed into its soft edges
+    ga = garden_a[..., None]
+    garden_rgb = np.clip(np.where(ga > 0.02, (ref - (1 - ga) * back) / np.maximum(ga, 0.02), ref), 0, 255)
+    # behind the pavilion and under the pond the garden goes on, unseen until the pop-up entrance
+    # moves them apart: wherever they hide what, nearest them, is garden, its colours carried on
+    # smoothly, as far as they ever move apart
+    covered = ndi.binary_dilation((pav_a > 0.5) | (birds_a > 0.02), iterations=3) | water
+    dist, (iy, ix) = ndi.distance_transform_edt(covered, return_indices=True)
+    behind = covered & (dist < 260) & (garden_a[iy, ix] > 0.5)
+    carried = smooth_fill(garden_rgb, (garden_a > 0.9).astype(np.float32))
+    reach = np.clip(ndi.gaussian_filter(behind.astype(np.float32), 2), 0, 1) * covered
+    garden_rgb = np.where((reach > garden_a)[..., None], carried, garden_rgb)
+    garden_a = np.maximum(garden_a, reach)
+    # the wording's light, over the backdrop
+    light = np.where(ref > back, np.clip(1 - (255 - ref) / np.maximum(255 - back, 1), 0, 1), 0)
+    light[~mark | (plaque_a > 0)] = 0
+
+    # save: the backdrop, the layers, the wording
+    Image.fromarray(np.clip(back + 0.5, 0, 255).astype(np.uint8)).save(
+        os.path.join(ASSETS, "venue-backdrop.webp"), "WEBP", quality=90, method=6)
+    print("venue-backdrop.webp", os.path.getsize(os.path.join(ASSETS, "venue-backdrop.webp")))
+    made = {
+        "garden": (garden_rgb, garden_a), "water": (water_rgb, water_a), "pavilion": (pav_rgb, pav_a),
+        "birds": (ref, birds_a), "lotus": (ref, lotus_a),
+        "arch": (given["arch"][..., :3], arch_a), "emblem": (given["arch"][..., :3], emblem_a),
+    }
+    for f in [f for f in os.listdir(ASSETS) if f.startswith("venue-text-")]:
+        os.remove(os.path.join(ASSETS, f))
+
+    def save(rgba, fn, quality=92):
+        ys, xs = np.nonzero(rgba[..., 3] > 2)
+        l, t, r, b_ = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        Image.fromarray(np.clip(rgba[t:b_, l:r] + 0.5, 0, 255).astype(np.uint8), "RGBA").save(
+            os.path.join(ASSETS, fn), "WEBP", quality=quality, method=6)
+        print(fn, r - l, "x", b_ - t, os.path.getsize(os.path.join(ASSETS, fn)))
+        return {"file": fn, "x": round(l / W, 5), "y": round(t / H, 5), "w": round((r - l) / W, 5), "h": round((b_ - t) / H, 5)}
+
+    layout = [{"name": name, **save(np.dstack([made[name][0], made[name][1] * 255]), f"venue-{name}.webp")}
+              for name in VENUE_LAYERS]
+    # (keeping what the other venue makers add to it: the falls, the breeze)
+    path = os.path.join(ASSETS, "venue-layers.json")
+    kept = json.load(open(path)) if os.path.exists(path) else {}
+    json.dump({**kept, "layers": layout}, open(path, "w"), indent=1)
+
+    # the wording in pieces, row by row (the plaque, with its QR code and words, is one of its own)
+    pieces = []
+    for t, b_ in VENUE_TEXT_ROWS:
+        ys, xs = np.nonzero(light[t:b_].max(-1) > 1 / 255)
+        if not len(ys):
+            continue
+        l, r = xs.min(), xs.max() + 1
+        fn = f"venue-text-{len(pieces) + 1}.webp"
+        Image.fromarray(np.clip(light[t:b_, l:r] * 255 + 0.5, 0, 255).astype(np.uint8), "RGB").save(
+            os.path.join(ASSETS, fn), "WEBP", quality=94, method=6)
+        pieces.append({"file": fn, "x": round(l / W, 5), "y": round(t / H, 5), "w": round((r - l) / W, 5), "h": round((b_ - t) / H, 5)})
+    plaque_piece = save(np.dstack([ref, plaque_a * 255]), "venue-plaque.webp", quality=94)
+    json.dump({"lines": pieces, "plaque": plaque_piece}, open(os.path.join(ASSETS, "venue-text.json"), "w"), indent=1)
+    print("wording pieces", len(pieces), [(round(p["y"] * H), round((p["y"] + p["h"]) * H)) for p in pieces])
+
+    if preview:  # everything put back together | the picture
+        out = back / 255
+        out = 1 - (1 - out) * (1 - light)
+        out = out * (1 - plaque_a[..., None]) + ref / 255 * plaque_a[..., None]
+        for name in VENUE_LAYERS:
+            rgb, a = made[name]
+            out = out * (1 - a[..., None]) + rgb / 255 * a[..., None]
+        d = np.abs(out * 255 - ref).mean(-1)
+        print("rebuilt vs the picture, mean difference", round(float(d.mean()), 2), "in the wording", round(float(d[mark].mean()), 2))
+        Image.fromarray(np.clip(np.concatenate([out * 255, ref], 1), 0, 255).astype(np.uint8)).resize((W, H // 2)).save(preview)
+
+
+
+# The venue page's falling water, brought to life by the WATERFALL shader: the sheet pouring from
+# the pavilion's lip behind the lotus, the thin cascades from under the lily pads, and the white
+# water where they meet the pond. Pixels of the picture (1125 x 2000), by eye.
+VENUE_FALLS_BOX = (560, 1540, 1010, 1880)   # left, top, right, bottom: all of it
+VENUE_SHEET = (718, 1554, 986, 1770)        # the sheet, between the pillars (its foot behind the lotus)
+VENUE_CASCADES = (585, 1802, 910, 1847)     # beneath the lily pads, down to the pond
+VENUE_SPLASH = (585, 1834, 965, 1872)       # where they meet the pond
+
+
+def make_venue_falls():
+    """venue-falls.webp: the picture where the water falls, as it shows beneath the lotus (the sky,
+    the garden, the pond and the pavilion, from their saved layers), and venue-falls-map.png, its
+    motion map: r = falling water, g = the white water where it meets the pond, b = how far the
+    falling water slides (none at the lip, where it starts to fall, so it never draws the stone
+    above down into it; a little in the short cascades). Where they sit: "falls" in
+    venue-layers.json."""
+    W, H = 1125, 2000
+    layout = json.load(open(os.path.join(ASSETS, "venue-layers.json")))
+    out = np.asarray(Image.open(os.path.join(ASSETS, "venue-backdrop.webp")).convert("RGB")).astype(np.float32)
+    for p in layout["layers"]:
+        if p["name"] not in ("garden", "water", "pavilion"):
+            continue
+        im = np.asarray(Image.open(os.path.join(ASSETS, p["file"])).convert("RGBA")).astype(np.float32)
+        x, y = round(p["x"] * W), round(p["y"] * H)
+        h, w = im.shape[:2]
+        a = im[..., 3:] / 255
+        out[y:y + h, x:x + w] = out[y:y + h, x:x + w] * (1 - a) + im[..., :3] * a
+    l, t, r, b = VENUE_FALLS_BOX
+    yy, xx = np.mgrid[t:b, l:r].astype(np.float32)
+
+    def ramp(v, lo, hi):
+        return np.clip((v - lo) / (hi - lo), 0, 1)
+
+    def inside(box, soft=1.5, top=0.0, bottom=0.0):
+        bl, bt, br, bb = box
+        m = ramp(xx, bl - soft, bl + soft) * ramp(-xx, -br - soft, -br + soft)
+        m *= ramp(yy, bt, bt + top) if top else ramp(yy, bt - soft, bt + soft)
+        m *= ramp(-yy, -bb, -bb + bottom) if bottom else ramp(-yy, -bb - soft, -bb + soft)
+        return m
+
+    ref = out[t:b, l:r]
+    hue, sat, val = hsv(ref / 255)
+    # the sheet falls freely from a little below the lip down to the basin hidden behind the lotus;
+    # beneath the lily pads only the strands of water themselves (not the pads' drooping edges
+    # among them), to just above the pond
+    leaf = ndi.binary_dilation((hue >= 55) & (hue < 170) & (sat > 0.25), iterations=2)
+    strand = (ref[..., 2] > ref[..., 0] - 6) & (val > 0.42) & (sat < 0.4) & ~leaf
+    strand = np.clip(ndi.gaussian_filter(ndi.binary_dilation(strand, iterations=2).astype(np.float32), 1.0) * 1.5, 0, 1)
+    sheet = inside(VENUE_SHEET, bottom=10)
+    cascades = inside(VENUE_CASCADES, top=6, bottom=6) * strand
+    fall = np.maximum(sheet, cascades)
+    _, ct, _, cb = VENUE_CASCADES
+    slide = np.maximum(sheet * ramp(yy, VENUE_SHEET[1], VENUE_SHEET[1] + 26),
+                       cascades * 0.3 * ramp(yy, ct, ct + 12) * ramp(-yy, -cb, -cb + 8))
+    # the white water: the splash's bright, cool pixels, softly
+    white = (ref[..., 2] > ref[..., 0] - 6) & (val > 0.55) & (sat < 0.35)
+    splash = ndi.gaussian_filter((white * inside(VENUE_SPLASH, soft=4)).astype(np.float32), 2.0)
+    splash = np.clip(splash * 1.6, 0, 1)
+    Image.fromarray(np.clip(ref + 0.5, 0, 255).astype(np.uint8)).save(
+        os.path.join(ASSETS, "venue-falls.webp"), "WEBP", quality=94, method=6)
+    Image.fromarray(np.dstack([fall * 255, splash * 255, slide * 255]).round().astype(np.uint8)).save(
+        os.path.join(ASSETS, "venue-falls-map.png"), optimize=True)
+    layout["falls"] = {"file": "venue-falls.webp", "map": "venue-falls-map.png",
+                       "x": round(l / W, 5), "y": round(t / H, 5), "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)}
+    json.dump(layout, open(os.path.join(ASSETS, "venue-layers.json"), "w"), indent=1)
+    print("venue-falls.webp", r - l, "x", b - t, os.path.getsize(os.path.join(ASSETS, "venue-falls.webp")),
+          "map", os.path.getsize(os.path.join(ASSETS, "venue-falls-map.png")))
+
+
+
+def make_venue_lotus():
+    """Cuts the venue page's lotus layer (venue-lotus.webp) into each lotus flower with its stem,
+    so each can rock gently on the water about the foot of its stem, and the rest (the lily pads,
+    the buds, the stems' feet): venue-lotus-N.webp, far to near, and venue-lotus-rest.webp, behind
+    them. Where a flower is taken away, the rest carries on what lies around it (pad or water), so
+    as a flower rocks nothing is ever missing behind it. Where each sits (fractions of the
+    picture), and where it rocks about (fractions of its own box): venue-lotus.json."""
+    W, H = 1125, 2000
+    lay = [p for p in json.load(open(os.path.join(ASSETS, "venue-layers.json")))["layers"] if p["name"] == "lotus"][0]
+    im = np.asarray(Image.open(os.path.join(ASSETS, lay["file"])).convert("RGBA")).astype(np.float32)
+    full = np.zeros((H, W, 4), np.float32)
+    ox, oy = round(lay["x"] * W), round(lay["y"] * H)
+    full[oy:oy + im.shape[0], ox:ox + im.shape[1]] = im
+    a, rgb = full[..., 3] / 255, full[..., :3]
+    h, s_, v = hsv(rgb / 255)
+    # the flowers' pink; the lily pads: green and broad (the stems are narrow, so they are not)
+    pink = ((h >= 290) | (h < 25)) & (s_ > 0.2) & (v > 0.4) & (a > 0.5)
+    heads = ndi.binary_closing(pink, iterations=2)
+    lab, n = ndi.label(heads)
+    heads = np.isin(lab, np.flatnonzero(ndi.sum(heads, lab, range(1, n + 1)) >= 120) + 1)
+    green = (a > 0.5) & ~ndi.binary_dilation(pink, iterations=2)
+    dy, dx = np.mgrid[-4:5, -4:5]
+    pads = ndi.binary_opening(green, structure=(dx ** 2 + dy ** 2) <= 16)
+    free = (a > 0.3) & ~ndi.binary_dilation(pads, iterations=1)
+    labf, nf = ndi.label(free, structure=np.ones((3, 3)))
+    taken = np.zeros((H, W), bool)
+    found = []
+    for i in range(nf):
+        m = labf == i + 1
+        if (heads & m).sum() < 100:
+            continue
+        m = ndi.binary_fill_holes(m)                                  # its golden heart too
+        m |= ndi.binary_dilation(m, iterations=2) & ~pads & (a > 0)   # and its soft edge
+        m &= ~taken
+        taken |= m
+        found.append(m)
+    # the rest: what the flowers hid carried on from what lies around them
+    rest_a = a * ~taken
+    _, (iy, ix) = ndi.distance_transform_edt(taken, return_indices=True)
+    rest_rgb = np.where(taken[..., None], rgb[iy, ix], rgb)
+    rest_a = np.where(taken, rest_a[iy, ix], rest_a)
+    blur = np.clip(ndi.gaussian_filter(taken.astype(np.float32), 1.5), 0, 1)
+    soft_rgb = ndi.gaussian_filter(rest_rgb * rest_a[..., None], (1.5, 1.5, 0)) / np.maximum(ndi.gaussian_filter(rest_a, 1.5), 1e-3)[..., None]
+    rest_rgb = np.where(taken[..., None], soft_rgb, rest_rgb)
+    rest_a = np.where(taken, ndi.gaussian_filter(rest_a, 1.5), rest_a)
+    # (behind a flower's own see-through edge there is only water: a pad behind it would be in the
+    # layer, and the edge solid)
+    rest_a[taken & (a < 0.95)] = 0
+    for f in [f for f in os.listdir(ASSETS) if f.startswith("venue-lotus-") and f.endswith(".webp")]:
+        os.remove(os.path.join(ASSETS, f))
+
+    def save(rgba, fn):
+        ys, xs = np.nonzero(rgba[..., 3] > 2)
+        l, t, r, b = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        Image.fromarray(np.clip(rgba[t:b, l:r] + 0.5, 0, 255).astype(np.uint8), "RGBA").save(
+            os.path.join(ASSETS, fn), "WEBP", quality=92, method=6)
+        return l, t, r, b, {"file": fn, "x": round(l / W, 5), "y": round(t / H, 5), "w": round((r - l) / W, 5), "h": round((b - t) / H, 5)}
+
+    *_, rest = save(np.dstack([rest_rgb, np.clip(rest_a, 0, 1) * 255]), "venue-lotus-rest.webp")
+    pieces = []
+    for k, m in enumerate(sorted(found, key=lambda m: np.nonzero(m)[0].max())):  # far to near
+        l, t, r, b, piece = save(np.dstack([rgb, a * m * 255]), f"venue-lotus-{k + 1}.webp")
+        ys, xs = np.nonzero(m)
+        foot = ys >= ys.max() - 3                                      # the foot of its stem
+        piece["ox"] = round(float((xs[foot].mean() + 0.5 - l) / (r - l)), 4)
+        piece["oy"] = round(float((ys.max() + 0.5 - t) / (b - t)), 4)
+        pieces.append(piece)
+    json.dump({"rest": rest, "pieces": pieces}, open(os.path.join(ASSETS, "venue-lotus.json"), "w"), indent=1)
+    print(len(pieces), "lotus flowers", sum(os.path.getsize(os.path.join(ASSETS, p["file"])) for p in pieces),
+          "bytes; the rest", os.path.getsize(os.path.join(ASSETS, "venue-lotus-rest.webp")))
+
+
+
+def make_venue_breeze(preview=None):
+    """The venue page's flowers in the breeze, for the NIGHT_BREEZE shader (as on the invitation
+    and festivities pages): the wisteria hanging from the arch, the wisteria and blossoms over the
+    pavilion's canopy, and the pink blossom tree on the left, each swaying most at its tips (the
+    farther from the gold it hangs from, or for the tree, from its trunk). The golden arch, the
+    pavilion's roof, arches and pillars stay perfectly still, and nothing moves on or near the
+    wording, the QR plaque or the emblem (the canvas never draws there, so they can be unveiled
+    beneath it). Saves venue-breeze.webp, the top of the page as it shows at rest without its
+    wording, and venue-breeze-map.png (half size: g = how freely each part sways); where they sit:
+    "breeze" in venue-layers.json."""
+    W, H = 1125, 2000
+    path = os.path.join(ASSETS, "venue-layers.json")
+    layout = json.load(open(path))
+
+    def full(p):
+        im = np.asarray(Image.open(os.path.join(ASSETS, p["file"])).convert("RGBA")).astype(np.float32) / 255
+        f = np.zeros((H, W, 4), np.float32)
+        x, y = round(p["x"] * W), round(p["y"] * H)
+        f[y:y + im.shape[0], x:x + im.shape[1]] = im
+        return f
+
+    lay = {p["name"]: full(p) for p in layout["layers"]}
+    comp = np.asarray(Image.open(os.path.join(ASSETS, "venue-backdrop.webp")).convert("RGB")).astype(np.float32) / 255
+    for name in VENUE_LAYERS:
+        if name != "emblem":
+            comp = comp * (1 - lay[name][..., 3:]) + lay[name][..., :3] * lay[name][..., 3:]
+    # the wording, the plaque and the emblem, and a margin round them: kept clear
+    text = json.load(open(os.path.join(ASSETS, "venue-text.json")))
+    words = lay["emblem"][..., 3] > 0.02
+    for p in text["lines"] + [text["plaque"]]:
+        im = np.asarray(Image.open(os.path.join(ASSETS, p["file"])).convert("RGBA"))
+        mark = (im[..., 3] > 2) if p is text["plaque"] else (im[..., :3].max(-1) > 2)
+        x, y = round(p["x"] * W), round(p["y"] * H)
+        words[y:y + mark.shape[0], x:x + mark.shape[1]] |= mark
+    clear = ndi.binary_dilation(words, iterations=10)
+    # blossoms and leaves (textured, where the sky, also purple and pink, is smooth); the gold
+    # and the cream marble they hang from: warm, and broad (the sunlit leaves are warm too, but
+    # small)
+    h, s_, v = hsv(comp)
+    lum = comp.mean(-1)
+    texture = np.sqrt(np.maximum(ndi.gaussian_filter(lum ** 2, 3) - ndi.gaussian_filter(lum, 3) ** 2, 0))
+    purple = (h > 235) & (h < 300) & (s_ > 0.12) & (v > 0.35) & (texture > 0.035)
+    pink = (h > 295) & (h < 355) & (s_ > 0.25) & (v > 0.45) & (texture > 0.035)
+    leaf = (h > 50) & (h < 170) & (s_ > 0.25) & (v > 0.12)
+    warm = (h < 60) | (h > 345)
+    gold = ((warm & (h > 15) & (s_ > 0.3) & (v > 0.5)) | (warm & (s_ < 0.2) & (v > 0.72))) & ~leaf
+    gold = ndi.binary_opening(gold, iterations=6)
+    yy, xx = np.mgrid[0:H, 0:W]
+    bloom = (pink | purple | leaf) & ~gold
+    from_gold = np.clip(ndi.distance_transform_edt(~gold) / 170, 0.25, 1)
+    parts = (
+        (bloom & (lay["arch"][..., 3] > 0.5), from_gold),                                 # the arch
+        (bloom & (lay["pavilion"][..., 3] > 0.5) & (yy < 1250), from_gold),               # the canopy
+        ((pink | leaf) & (lay["garden"][..., 3] > 0.5) & (xx < 250) & (yy > 560) & (yy < 990),
+         np.clip(xx / 220, 0.25, 1)),                                                     # the tree
+    )
+    sway = np.zeros((H, W), np.float32)
+    for part, reach in parts:
+        part = ndi.binary_opening(part, iterations=1)
+        halo = ndi.gaussian_filter(ndi.binary_dilation(part, iterations=12).astype(np.float32), 3)
+        _, (iy, ix) = ndi.distance_transform_edt(~part, return_indices=True)
+        sway = np.maximum(sway, halo * reach[iy, ix])                # as freely as the part nearest
+    sway *= 1 - ndi.gaussian_filter(ndi.binary_dilation(gold, iterations=1).astype(np.float32), 4)
+    sway *= 1 - ndi.gaussian_filter(clear.astype(np.float32), 4)
+    sway[clear] = 0
+    sway = np.clip(sway, 0, 1)
+    rows = np.flatnonzero(sway.max(1) > 0.01)
+    b = min(H, (rows.max() + 24) // 2 * 2)
+    Image.fromarray(np.clip(comp[:b] * 255 + 0.5, 0, 255).astype(np.uint8)).save(
+        os.path.join(ASSETS, "venue-breeze.webp"), "WEBP", quality=92, method=6)
+    g = Image.fromarray((sway[:b] * 255 + 0.5).astype(np.uint8)).resize((W // 2, b // 2), Image.LANCZOS)
+    z = Image.new("L", g.size, 0)
+    Image.merge("RGB", (z, g, z)).save(os.path.join(ASSETS, "venue-breeze-map.png"), optimize=True)
+    layout["breeze"] = {"file": "venue-breeze.webp", "map": "venue-breeze-map.png", "x": 0, "y": 0, "w": 1, "h": round(b / H, 5)}
+    json.dump(layout, open(path, "w"), indent=1)
+    print("venue-breeze.webp", W, "x", b, os.path.getsize(os.path.join(ASSETS, "venue-breeze.webp")),
+          "map", os.path.getsize(os.path.join(ASSETS, "venue-breeze-map.png")))
+    if preview:  # swaying parts tinted green, the still gold red
+        show = comp[:b] * (1 - 0.7 * sway[:b, :, None]) + np.array([0, 1, 0]) * 0.7 * sway[:b, :, None]
+        show[gold[:b]] = show[gold[:b]] * 0.5 + np.array([1, 0, 0]) * 0.5
+        Image.fromarray((show * 255).astype(np.uint8)).resize((W // 2, b // 2)).save(preview)
+
+
+
+def make_venue_shine(preview=None):
+    """venue-plaque-shine.webp: the gold of the QR plaque on the venue page (its frame, the QR
+    code and "Scan for Location"; white, their shape in the alpha), for the glint of light that
+    sweeps across it every few seconds, and venue-plaque-shine-glow.webp, their soft halo, for the
+    bloom that travels with it (as families-shine.webp does for "Wedding"). Made from
+    venue-plaque.webp, so it sits exactly over it; the purple of the plaque is left dark."""
+    im = np.asarray(Image.open(os.path.join(ASSETS, "venue-plaque.webp")).convert("RGBA")).astype(np.float32) / 255
+    rgb, a = im[..., :3], im[..., 3]
+    h, s_, v = hsv(rgb)
+    warm = ndi.gaussian_filter(((h > 15) & (h < 65)).astype(np.float32), 0.8)
+    golden = np.clip((v - 0.5) / 0.2, 0, 1) * np.clip((s_ - 0.15) / 0.15, 0, 1) * warm
+    pale = np.clip((v - 0.7) / 0.15, 0, 1) * np.clip((0.25 - s_) / 0.1, 0, 1)      # the brightest gold
+    alpha = ndi.gaussian_filter(np.maximum(golden, pale) * a, 0.6)
+    alpha = np.clip(alpha, 0, 1)
+    rgba = np.zeros(alpha.shape + (4,), np.uint8)
+    rgba[..., :3] = 255
+    rgba[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(ASSETS, "venue-plaque-shine.webp"), "WEBP", quality=90, method=6)
+    rgba[..., 3] = np.clip(blur(alpha, 5) * 1.7 * 255 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(ASSETS, "venue-plaque-shine-glow.webp"), "WEBP", quality=85, method=6)
+    print("venue-plaque-shine.webp", alpha.shape[1], "x", alpha.shape[0],
+          os.path.getsize(os.path.join(ASSETS, "venue-plaque-shine.webp")),
+          "glow", os.path.getsize(os.path.join(ASSETS, "venue-plaque-shine-glow.webp")))
+    if preview:
+        Image.fromarray(np.clip(alpha * 255, 0, 255).astype(np.uint8)).save(preview)
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["families-text"]:  # only the lotus page's wording
@@ -1113,6 +1602,25 @@ if __name__ == "__main__":
         make_ceremony_text(os.environ.get("TEXT_PREVIEW"))
         make_ceremony_lotus()
         make_ceremony_glow()
+        sys.exit()
+    if sys.argv[1:2] == ["venue"]:  # the venue page: its layers and wording, from a folder of layers
+        make_venue(sys.argv[2], os.environ.get("VENUE_PREVIEW"))
+        make_venue_falls()
+        make_venue_lotus()
+        make_venue_breeze()
+        make_venue_shine()
+        sys.exit()
+    if sys.argv[1:] == ["venue-falls"]:  # the venue page's falling water (after "venue")
+        make_venue_falls()
+        sys.exit()
+    if sys.argv[1:] == ["venue-shine"]:  # the glint on the venue page's QR plaque (after "venue")
+        make_venue_shine(os.environ.get("VENUE_PREVIEW"))
+        sys.exit()
+    if sys.argv[1:] == ["venue-breeze"]:  # the venue page's flowers in the breeze (after "venue")
+        make_venue_breeze(os.environ.get("VENUE_PREVIEW"))
+        sys.exit()
+    if sys.argv[1:] == ["venue-lotus"]:  # the venue page's lotus flowers, each on its own (after "venue")
+        make_venue_lotus()
         sys.exit()
     if sys.argv[1:] == ["ceremony-glow"]:  # only the light along the ceremony arch's rim
         make_ceremony_glow(os.environ.get("GLOW_PREVIEW"))
