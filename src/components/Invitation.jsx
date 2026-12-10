@@ -389,9 +389,9 @@ const CEREMONY_UNVEIL = [
   slideOut('-30%', 3.15),
   openOut(3.55),
 ]
-// The ceremony and festivities pages' wording unveils quicker than the venue's: each piece starts,
-// and moves, in this share of the time
-const QUICKER = 0.7
+// The ceremony, festivities and venue pages' wording unveils quicker than first timed: each piece
+// starts, and moves, in this share of the time
+const QUICKER = 0.55
 const quicker = (unveil) => {
   const scaled = (t) => ({
     ...t,
@@ -428,16 +428,17 @@ const VENUE_UNVEIL = [
   openOut(3.5),
   riseUp(4.2),
 ]
-const VENUE_EMBLEM_UNVEIL = {
+const VENUE_EMBLEM_UNVEIL = quicker({
   from: { opacity: 0, y: 22 },
   to: { opacity: 1, y: 0 },
   transition: { duration: 1.1, delay: 2.15, ease: [0.22, 0.6, 0.3, 1] },
-}
-const VENUE_CODE_UNVEIL = {
+})
+const VENUE_CODE_UNVEIL = quicker({
   from: { opacity: 0, scale: 0.86 },
   to: { opacity: 1, scale: 1 },
   transition: { duration: 0.95, delay: 3.8, ease: UNVEIL_EASE },
-}
+})
+const VENUE_REVEAL = VENUE_TEXT.map((_, i) => quicker(VENUE_UNVEIL[i] ?? riseUp(2.9 + i * 0.2)))
 // where the QR code leads (the venue's place on the map): a tap on the code goes there too, as a
 // guest reading the card on their phone cannot scan the code on its own screen
 const VENUE_MAP_LINK =
@@ -458,7 +459,7 @@ const VENUE_PETALS_FROM = [[-0.04, 0.3], [0.55, 0.95]]
 // speed and every 6.7 seconds as before)
 const VENUE_SHINE_FROM = { backgroundPosition: '125% 0%' }
 const VENUE_SHINE_TO = { backgroundPosition: '-25% 0%' }
-const VENUE_SHINE_TIMING = { duration: 2.55, ease: 'easeInOut', repeat: Infinity, repeatDelay: 4.15, delay: 4.7 }
+const VENUE_SHINE_TIMING = { duration: 2.55, ease: 'easeInOut', repeat: Infinity, repeatDelay: 4.15, delay: 4.7 * QUICKER }
 
 // Unveiling the festivities page's wording, each time the page arrives: the ornament at the top
 // draws out to either side from the flower at its middle; "Wedding" and "Festivities" are written
@@ -565,9 +566,9 @@ const SKY_DEPTH = -8
 // bottom, whenever the page arrives
 const RISE_FROM = { opacity: 0, y: 26, scaleY: 0.85 }
 const RISE_TO = { opacity: 1, y: 0, scaleY: 1 }
-const RISE = { duration: 1.1, ease: [0.22, 0.6, 0.3, 1] }
-const RISE_DELAY = 0.15
-const RISE_STAGGER = 0.17     // (eleven lines, all up in the time eight took)
+const RISE = { duration: 0.8, ease: [0.22, 0.6, 0.3, 1] }
+const RISE_DELAY = 0.1
+const RISE_STAGGER = 0.1      // (eleven lines, all up in under two seconds)
 
 // Gold shimmer: once the wording has risen, a band of warm light sweeps across "Wedding" (the
 // last line) every few seconds, shaped by its letters (families-shine.webp, which covers the top
@@ -591,12 +592,12 @@ const SHINE = { duration: 2.36, ease: 'easeInOut', repeat: Infinity, repeatDelay
 // An energetic pull-in: each line snaps in from large to its place with a little bounce, one
 // after another in quick succession, then a glow sweeps over the names.
 const PULL_FROM = 1.7 // how large each line starts
-const PULL_DELAY = 0.35 // seconds after the card arrives
-const PULL_STAGGER = 0.12
-const PULL_SPRING = { type: 'spring', stiffness: 190, damping: 15, mass: 0.9 }
-const PULL_FADE = { duration: 0.45, ease: 'easeOut' }
+const PULL_DELAY = 0.2 // seconds after the card arrives
+const PULL_STAGGER = 0.08
+const PULL_SPRING = { type: 'spring', stiffness: 260, damping: 18, mass: 0.9 }
+const PULL_FADE = { duration: 0.3, ease: 'easeOut' }
 const LETTERING_SOFT = { duration: 1.2, delay: 0.3, ease: 'easeOut' }
-const GLOW_START = 1.7 // as the last line lands
+const GLOW_START = 1.15 // as the last line lands
 const GLOW = { duration: 1.8, times: [0, 0.4, 1], ease: 'easeInOut' }
 const GLOW_STAGGER = 0.35
 
@@ -1396,7 +1397,7 @@ export default function Invitation({ onSettled, onPage }) {
               ))}
           </div>
           <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
-            {VENUE_TEXT.map((piece, i) => venueUnveiled(piece, VENUE_UNVEIL[i] ?? riseUp(2.9 + i * 0.2)))}
+            {VENUE_TEXT.map((piece, i) => venueUnveiled(piece, VENUE_REVEAL[i]))}
           </div>
           {/* the garden, the pond, the pavilion, the birds, the lotus, the arch and the emblem,
               back to front, each coming at its own speed like the layers of a pop-up book (the
