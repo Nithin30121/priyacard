@@ -750,29 +750,6 @@ body {
   }
 }
 
-/* the drum giving a soft double beat (a firmer one, then a lighter one) every few seconds, from
-   where it rests, while its page can be seen */
-.invite__lettering--live .invite__icon--beat {
-  animation: invite-beat 4.8s ease-out 4.6s infinite;
-}
-
-@keyframes invite-beat {
-  0%,
-  16%,
-  100% {
-    transform: none;
-  }
-  2.5% {
-    transform: scale(1.06, 1.035);
-  }
-  7% {
-    transform: none;
-  }
-  9.5% {
-    transform: scale(1.035, 1.02);
-  }
-}
-
 /* a star in the festivities page's sky twinkling: none at rest (the picture as it is), then now
    and then a soft glow with a faint four-pointed glint brightening over it and dimming again, each
    in its own time, while its page can be seen */
@@ -871,8 +848,27 @@ body {
   mix-blend-mode: screen;
 }
 
+/* the venue page's QR code and its caption, as a link to the venue's place on the map: over
+   everything, the only part of the page that takes a tap */
+.invite__links {
+  position: relative;
+}
+
+.invite__map {
+  position: absolute;
+  display: block;
+  pointer-events: auto;
+  border-radius: 10px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.invite__map:focus-visible {
+  outline: 2px solid rgba(255, 226, 170, 0.85);
+  outline-offset: 2px;
+}
+
 /* the gold light that sweeps across "Wedding" on the lotus page, shaped by its letters (and
-   across the QR plaque on the venue page, shaped by its gold) */
+   across the QR code on the venue page, shaped by its squares) */
 .invite__shine {
   position: absolute;
   mix-blend-mode: screen;

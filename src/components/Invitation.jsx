@@ -81,8 +81,8 @@ import venueLayout from '../assets/venue-layers.json'
 import venueTextLayout from '../assets/venue-text.json'
 import venueFallsMapUrl from '../assets/venue-falls-map.png'
 import venueBreezeMapUrl from '../assets/venue-breeze-map.png'
-import venueShineUrl from '../assets/venue-plaque-shine.webp'
-import venueShineGlowUrl from '../assets/venue-plaque-shine-glow.webp'
+import venueShineUrl from '../assets/venue-code-shine.webp'
+import venueShineGlowUrl from '../assets/venue-code-shine-glow.webp'
 import venueLotusLayout from '../assets/venue-lotus.json'
 import LivingPicture from './LivingPicture.jsx'
 import PetalFall, { WISTERIA } from './PetalFall.jsx'
@@ -114,7 +114,8 @@ const LETTERING = letteringLayout.lines.map((line) => ({
     height: `${line.h * 100}%`,
   },
 }))
-// the lotus page's wording, line by line, top to bottom
+// the lotus page's wording, line by line, top to bottom (the parents' names lettered in by
+// scripts/make_wording.py, as are the festivities page's events and the ceremony's day and time)
 const FAMILIES_TEXT_FILES = import.meta.glob('../assets/families-text-*.webp', { eager: true, import: 'default' })
 const FAMILIES_TEXT = familiesTextLayout.lines.map((line) => ({
   ...line,
@@ -145,7 +146,7 @@ const LOTUS_GLOW = placedIn({})(invitationLayout.lotus).box
 // behind the lettering as the lines pull in: fading in while it draws in a little from larger,
 // about the middle of the wording
 // A glint of light sliding down the gilded pillar and the carved balcony every few seconds, once
-// the page has settled, shaped by their gold (as the shine on the venue page's plaque)
+// the page has settled, shaped by their gold (as the shine on the venue page's QR code)
 const PILLAR_SHINE_BOX = placedIn({})(invitationLayout.pillarShine).box
 const PILLAR_SHINE = [
   ['invite__shine invite__shine--down invite__shine--glow', invitationPillarShineGlowUrl],
@@ -301,16 +302,12 @@ const FESTIVITIES_STARS = [
   '--twinkle-time': `${(5.5 + unit(i + 60, 1) * 5).toFixed(2)}s`,
   '--twinkle-delay': `${(-unit(i + 60, 2) * 10).toFixed(2)}s`,
 }))
-// Living pictures beside the events: the mehendi pattern turns very slowly about its middle and
-// the drum gives a soft double beat now and then (each about the point it turns or beats from);
-// the turmeric has a glint of gold sweeping across it every few seconds, shaped by its bowl and
-// the turmeric heaped in it (as the shine on the venue page's plaque)
-const FESTIVITIES_ICON_LIFE = [
-  {},
-  { className: 'invite__icon--spin', origin: '49.2% 49.4%' },
-  { className: 'invite__icon--beat', origin: '50% 90%' },
-  {},
-]
+// Living pictures beside the events: the mehendi pattern turns very slowly about its middle (the
+// point it turns from); the turmeric has a glint of gold sweeping across it every few seconds,
+// shaped by its bowl and the turmeric heaped in it (as the shine on the venue page's QR code)
+const FESTIVITIES_ICON_LIFE = {
+  mehendi: { className: 'invite__icon--spin', origin: '49.2% 49.4%' },
+}
 const TURMERIC_SHINE = [
   ['invite__shine invite__shine--glow', festivitiesTurmericGlowUrl],
   ['invite__shine', festivitiesTurmericShineUrl],
@@ -318,12 +315,14 @@ const TURMERIC_SHINE = [
 
 // the venue page's layers (the garden, the pond, the pavilion, the birds, the lotus, the arch and
 // the venue's emblem, back to front) over its sky, and its wording, piece by piece, top to bottom
-// (the plaque round the QR code as it is, the rest as light), each where it sits on the picture
+// (the QR code as it is, the rest as light), each where it sits on the picture
 const VENUE_FILES = import.meta.glob('../assets/venue-*.webp', { eager: true, import: 'default' })
 const placedVenue = placedIn(VENUE_FILES)
 const VENUE_LAYERS = venueLayout.layers.map(placedVenue)
 const VENUE_TEXT = venueTextLayout.lines.map(placedVenue)
-const VENUE_PLAQUE = placedVenue(venueTextLayout.plaque)
+const VENUE_CODE = placedVenue(venueTextLayout.code)
+// where a tap opens the map: the code and its caption
+const VENUE_LINK_BOX = placedIn({})(venueTextLayout.link).box
 // the venue page's falling water (the sheet behind the lotus, the cascades beneath it and the
 // white water at its foot), drawn flowing over the pavilion
 const VENUE_FALLS = placedVenue(venueLayout.falls)
@@ -390,13 +389,30 @@ const CEREMONY_UNVEIL = [
   slideOut('-30%', 3.15),
   openOut(3.55),
 ]
+// The ceremony and festivities pages' wording unveils quicker than the venue's: each piece starts,
+// and moves, in this share of the time
+const QUICKER = 0.7
+const quicker = (unveil) => {
+  const scaled = (t) => ({
+    ...t,
+    ...(t.duration != null && { duration: t.duration * QUICKER }),
+    ...(t.delay != null && { delay: t.delay * QUICKER }),
+  })
+  const transition = scaled(unveil.transition)
+  // (and the timings given property by property)
+  for (const [key, value] of Object.entries(transition))
+    if (value && typeof value === 'object' && !Array.isArray(value)) transition[key] = scaled(value)
+  return { ...unveil, transition }
+}
+const CEREMONY_REVEAL = CEREMONY_TEXT.map((_, i) => quicker(CEREMONY_UNVEIL[i] ?? riseUp(2.2 + i * 0.2)))
 
 // Unveiling the venue page's wording, each time the page arrives, in the same spirit: the peacock
 // feather floats down like a falling leaf and the ornament beneath it opens out; "Venue &
 // Location" is written in by a soft sweep and its ornament opens out; the venue's golden emblem
-// rises; the pin drops in with a small bounce; the venue's name, two lines, and its city rise one
-// after another; the ornament beneath them opens out; last, the plaque round the QR code opens
-// out. One entry per piece of venue-text.json, top to bottom, then the emblem and the plaque.
+// rises; the pin drops in with a small bounce; the venue's name and its city rise one after the
+// other; the ornament beneath them opens out; last, the QR code opens out and "Scan for Location"
+// rises under it. One entry per piece of venue-text.json, top to bottom, then the emblem and the
+// code.
 const VENUE_UNVEIL = [
   CEREMONY_UNVEIL[0],
   openOut(1.0),
@@ -408,21 +424,25 @@ const VENUE_UNVEIL = [
     transition: { duration: 0.85, delay: 2.6, times: [0, 0.55, 0.78, 1], ease: ['easeIn', 'easeOut', 'easeIn'] },
   },
   riseUp(2.9),
-  riseUp(3.12),
-  riseUp(3.34),
-  openOut(3.7),
+  riseUp(3.15),
+  openOut(3.5),
+  riseUp(4.2),
 ]
 const VENUE_EMBLEM_UNVEIL = {
   from: { opacity: 0, y: 22 },
   to: { opacity: 1, y: 0 },
   transition: { duration: 1.1, delay: 2.15, ease: [0.22, 0.6, 0.3, 1] },
 }
-const VENUE_PLAQUE_UNVEIL = {
+const VENUE_CODE_UNVEIL = {
   from: { opacity: 0, scale: 0.86 },
   to: { opacity: 1, scale: 1 },
-  transition: { duration: 0.95, delay: 4.0, ease: UNVEIL_EASE },
+  transition: { duration: 0.95, delay: 3.8, ease: UNVEIL_EASE },
 }
-// a glint of light sweeping across the plaque's gold (its frame, the QR code and its words) every
+// where the QR code leads (the venue's place on the map): a tap on the code goes there too, as a
+// guest reading the card on their phone cannot scan the code on its own screen
+const VENUE_MAP_LINK =
+  'https://www.google.com/maps/search/?api=1&query=The+Bliss+at+Aubrey%2C+4381+US-377%2C+Aubrey%2C+TX+76227'
+// a glint of light sweeping across the QR code's gold every
 // few seconds, once it has been unveiled, shaped by it as the shine on "Wedding" is by its letters
 const VENUE_SHINE = [
   ['invite__shine invite__shine--glow', venueShineGlowUrl],
@@ -432,15 +452,22 @@ const VENUE_SHINE = [
 // wisteria's petals are), in a lighter breeze than the invitation's, so those from the right stay
 // on the page a while
 const VENUE_PETALS_FROM = [[-0.04, 0.3], [0.55, 0.95]]
-const VENUE_SHINE_TIMING = { duration: 1.7, ease: 'easeInOut', repeat: Infinity, repeatDelay: 5, delay: 5.3 }
+// (the band of light, slanted and on a ground 2.6 times the code's width, still lit a strip of the
+// code's left edge at 100% and of its lower right corner at 0%: it waits from 125% and stops at -25%,
+// wholly off the code, so nothing shows before the code is unveiled or between glints; at the
+// speed and every 6.7 seconds as before)
+const VENUE_SHINE_FROM = { backgroundPosition: '125% 0%' }
+const VENUE_SHINE_TO = { backgroundPosition: '-25% 0%' }
+const VENUE_SHINE_TIMING = { duration: 2.55, ease: 'easeInOut', repeat: Infinity, repeatDelay: 4.15, delay: 4.7 }
 
 // Unveiling the festivities page's wording, each time the page arrives: the ornament at the top
 // draws out to either side from the flower at its middle; "Wedding" and "Festivities" are written
 // in by a soft sweep from left to right; the ornament beneath them draws out; then event by event,
 // its picture pops up with a small bounce, its name, date and time rise, and the divider beneath
 // draws out from its flower (the last one the closing ornament). When each piece of
-// festivities-text.json starts, top to bottom (seconds after the page arrives):
-const FESTIVITIES_UNVEIL_AT = [0.1, 0.4, 0.9, 1.6, 2.0, 2.3, 2.5, 2.8, 3.0, 3.3, 3.5, 3.8]
+// festivities-text.json starts, top to bottom (seconds after the page arrives, before all of it
+// is quickened by QUICKER):
+const FESTIVITIES_UNVEIL_AT = [0.1, 0.4, 0.9, 1.6, 2.0, 2.3, 2.5, 2.8, 3.0, 3.3]
 const drawOut = ([l, r], delay) => {
   const flower = `inset(-30% ${((1 - r) * 100).toFixed(1)}% -30% ${(l * 100).toFixed(1)}%)`
   return {
@@ -465,12 +492,14 @@ const popIn = (delay) => ({
 })
 const FESTIVITIES_UNVEIL = festivitiesTextLayout.lines.map((piece, i) => {
   const at = FESTIVITIES_UNVEIL_AT[i] ?? 2 + i * 0.2
-  if (piece.flower) return drawOut(piece.flower, at)
-  return i < 3 ? sweepIn(at) : riseUp(at)
+  if (piece.flower) return quicker(drawOut(piece.flower, at))
+  return quicker(i < 3 ? sweepIn(at) : riseUp(at))
 })
 // each event's picture just before its name
-const FESTIVITIES_ICON_UNVEIL = festivitiesTextLayout.icons.map((icon) => popIn((FESTIVITIES_UNVEIL_AT[icon.row] ?? 2) - 0.1))
-const TURMERIC_SHINE_TIMING = { duration: 1.4, ease: 'easeInOut', repeat: Infinity, repeatDelay: 6.5, delay: 2.8 }
+const FESTIVITIES_ICON_UNVEIL = festivitiesTextLayout.icons.map((icon) =>
+  quicker(popIn((FESTIVITIES_UNVEIL_AT[icon.row] ?? 2) - 0.1)),
+)
+const TURMERIC_SHINE_TIMING = { duration: 1.4, ease: 'easeInOut', repeat: Infinity, repeatDelay: 6.5, delay: 2.8 * QUICKER }
 
 // Pop-up book: as the ceremony page comes and goes, its layers move at their own speeds, the
 // nearer the faster. The backdrop and its wording go with the page, then the arch, the water, the
@@ -538,22 +567,26 @@ const RISE_FROM = { opacity: 0, y: 26, scaleY: 0.85 }
 const RISE_TO = { opacity: 1, y: 0, scaleY: 1 }
 const RISE = { duration: 1.1, ease: [0.22, 0.6, 0.3, 1] }
 const RISE_DELAY = 0.15
-const RISE_STAGGER = 0.24
+const RISE_STAGGER = 0.17     // (eleven lines, all up in the time eight took)
 
 // Gold shimmer: once the wording has risen, a band of warm light sweeps across "Wedding" (the
 // last line) every few seconds, shaped by its letters (families-shine.webp, which covers the top
-// of that line: the word, not the ornament beneath it)
+// of that line, 236 pixels of the picture's 2000: the word, not the ornament beneath it)
 const WEDDING = familiesTextLayout.lines[familiesTextLayout.lines.length - 1]
 const SHINE_BOX = {
   left: `${WEDDING.x * 100}%`,
   top: `${WEDDING.y * 100}%`,
   width: `${WEDDING.w * 100}%`,
-  height: `${WEDDING.h * (236 / 346) * 100}%`,
+  height: `${(236 / 2000) * 100}%`,
 }
 const SHINE_MASK = { WebkitMaskImage: `url(${familiesShineUrl})`, maskImage: `url(${familiesShineUrl})` }
 const SHINE_GLOW_MASK = { WebkitMaskImage: `url(${familiesShineGlowUrl})`, maskImage: `url(${familiesShineGlowUrl})` }
 const SHINE_DELAY = RISE_DELAY + (familiesTextLayout.lines.length - 1) * RISE_STAGGER + RISE.duration + 0.3
-const SHINE = { duration: 1.9, ease: 'easeInOut', repeat: Infinity, repeatDelay: 4.5, delay: SHINE_DELAY }
+// (from 112% to -12%: wholly off the word, so no glint rests on the W before "Wedding" rises or on
+// the g's tail between sweeps; at the speed and every 6.4 seconds as before)
+const SHINE_FROM = { backgroundPosition: '112% 0%' }
+const SHINE_TO = { backgroundPosition: '-12% 0%' }
+const SHINE = { duration: 2.36, ease: 'easeInOut', repeat: Infinity, repeatDelay: 4.04, delay: SHINE_DELAY - 0.23 }
 
 // An energetic pull-in: each line snaps in from large to its place with a little bounce, one
 // after another in quick succession, then a glow sweeps over the names.
@@ -615,7 +648,7 @@ export const invitationAssets = [
   venueBackdropUrl,
   ...VENUE_LAYERS.map((l) => l.src),
   ...VENUE_TEXT.map((l) => l.src),
-  VENUE_PLAQUE.src,
+  VENUE_CODE.src,
   VENUE_FALLS.src,
   venueFallsMapUrl,
   VENUE_BREEZE.src,
@@ -662,7 +695,7 @@ export default function Invitation({ onSettled, onPage }) {
   // (turning, beating or catching a glint) while the page can be seen; still for reduced motion
   const festivitiesIcon = (piece, i) => {
     if (reduce) return <img key={piece.file} src={piece.src} alt="" draggable="false" style={piece.box} />
-    const { className, origin } = FESTIVITIES_ICON_LIFE[i] ?? {}
+    const { className, origin } = FESTIVITIES_ICON_LIFE[piece.name] ?? {}
     const unveil = FESTIVITIES_ICON_UNVEIL[i]
     return (
       <motion.div
@@ -674,7 +707,7 @@ export default function Invitation({ onSettled, onPage }) {
         transition={festivitiesShown ? unveil.transition : { duration: 0 }}
       >
         <img className={className} src={piece.src} alt="" draggable="false" style={{ transformOrigin: origin }} />
-        {i === 0 &&
+        {piece.name === 'haldi' &&
           festivitiesShown &&
           TURMERIC_SHINE.map(({ className: shine, mask }) => (
             <motion.div
@@ -1130,7 +1163,7 @@ export default function Invitation({ onSettled, onPage }) {
       <section
         className={turned(1, 'invite__page--families')}
         role="img"
-        aria-label="Son of Tony and Pepper. Daughter of Thor and Alex. We joyfully invite you to the Wedding."
+        aria-label="Son of Yellabai Jayasimha Reddy and Smt. Dattasri. Daughter of Kondeti Gopala Krishna and Smt. Durga Vani. We joyfully invite you to the Wedding."
         onPointerDown={reduce ? undefined : onPondDown}
         onPointerMove={reduce ? undefined : onPondMove}
       >
@@ -1217,8 +1250,8 @@ export default function Invitation({ onSettled, onPage }) {
                     key={className}
                     className={className}
                     style={{ ...SHINE_BOX, ...mask }}
-                    initial={{ backgroundPosition: '100% 0%' }}
-                    animate={{ backgroundPosition: '0% 0%' }}
+                    initial={SHINE_FROM}
+                    animate={SHINE_TO}
                     transition={SHINE}
                   />
                 ))}
@@ -1233,7 +1266,7 @@ export default function Invitation({ onSettled, onPage }) {
       <section
         className={turned(2, 'invite__page--festivities')}
         role="img"
-        aria-label="Wedding Festivities. Haldi: 15 May 2027, 10:00 AM. Mehendi: 15 May 2027, 4:00 PM. Sangeet: 15 May 2027, 7:00 PM. Wedding: 16 May 2027, 3:00 PM."
+        aria-label="Wedding Festivities. Mehendi: 9 February 2027, 6:00 PM. Haldi: 10 February 2027, 6:00 AM. Wedding: 11 February 2027, 9:18 AM."
       >
         <div className="invite__depth">
           <div className="invite__fill" style={{ backgroundImage: `url(${festivitiesUrl})` }} aria-hidden="true" />
@@ -1271,7 +1304,7 @@ export default function Invitation({ onSettled, onPage }) {
       <section
         className={turned(3, 'invite__page--ceremony')}
         role="img"
-        aria-label="The Wedding Ceremony. We request the honour of your gracious presence as we tie the knot. Sunday, 16 May 2027, 3:00 PM."
+        aria-label="The Wedding Ceremony. We request the honour of your gracious presence as we tie the knot. Thursday, 11 February 2027, 9:18 AM."
       >
         <div className="invite__depth">
           <div className="invite__fill" style={{ backgroundImage: `url(${ceremonyUrl})` }} aria-hidden="true" />
@@ -1281,7 +1314,7 @@ export default function Invitation({ onSettled, onPage }) {
                 (simply there for reduced motion) */}
             <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
               {CEREMONY_TEXT.map((piece, i) => {
-                const unveil = CEREMONY_UNVEIL[i] ?? riseUp(2.2 + i * 0.2)
+                const unveil = CEREMONY_REVEAL[i]
                 return reduce ? (
                   <img key={piece.file} src={piece.src} alt="" draggable="false" style={piece.box} />
                 ) : (
@@ -1339,25 +1372,25 @@ export default function Invitation({ onSettled, onPage }) {
 
       <section
         className="invite__page invite__page--venue"
-        role="img"
-        aria-label="Venue and Location. The Windsong Estate Wedding Center, Bangalore, Karnataka. Scan for location."
+        role="group"
+        aria-label="Venue and Location. The Bliss at Aubrey, Aubrey, Texas, USA. Scan or tap the QR code for the location."
       >
         <div className="invite__fill" style={{ backgroundImage: `url(${venueUrl})` }} aria-hidden="true" />
         <motion.div className="invite__frame" style={{ scale: venue.scale, opacity: venue.opacity }}>
           <img className="invite__art" src={venueBackdropUrl} alt="" draggable="false" />
-          {/* the wording on the sky, unveiled piece by piece as the page arrives: the plaque round
-              the QR code as it is, the rest as light */}
+          {/* the wording on the sky, unveiled piece by piece as the page arrives: the QR code as
+              it is, the rest as light */}
           <div className="invite__layer invite__lettering" aria-hidden="true">
-            {venueUnveiled(VENUE_PLAQUE, VENUE_PLAQUE_UNVEIL)}
+            {venueUnveiled(VENUE_CODE, VENUE_CODE_UNVEIL)}
             {!reduce &&
               venueShown &&
               VENUE_SHINE.map(({ className, mask }) => (
                 <motion.div
                   key={className}
                   className={className}
-                  style={{ ...VENUE_PLAQUE.box, ...mask }}
-                  initial={{ backgroundPosition: '100% 0%' }}
-                  animate={{ backgroundPosition: '0% 0%' }}
+                  style={{ ...VENUE_CODE.box, ...mask }}
+                  initial={VENUE_SHINE_FROM}
+                  animate={VENUE_SHINE_TO}
                   transition={VENUE_SHINE_TIMING}
                 />
               ))}
@@ -1416,6 +1449,17 @@ export default function Invitation({ onSettled, onPage }) {
               from={VENUE_PETALS_FROM}
             />
           )}
+          {/* the QR code (or its caption), tapped: the venue's place on the map, where the code leads */}
+          <div className="invite__layer invite__links">
+            <a
+              className="invite__map"
+              href={VENUE_MAP_LINK}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={VENUE_LINK_BOX}
+              aria-label="Open The Bliss at Aubrey in Google Maps"
+            />
+          </div>
         </motion.div>
       </section>
 
