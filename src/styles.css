@@ -986,15 +986,16 @@ body {
   height: 100%;
 }
 
+/* (the glow follows the petals' own shape, so it swells only a little, staying on them) */
 @keyframes lotus-breathe {
   0%,
   100% {
     opacity: 0.35;
-    transform: scale(0.96);
+    transform: scale(0.985);
   }
   50% {
     opacity: 1;
-    transform: scale(1.05);
+    transform: scale(1.02);
   }
 }
 

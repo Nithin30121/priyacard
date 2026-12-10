@@ -1164,7 +1164,7 @@ export default function Invitation({ onSettled, onPage }) {
       <section
         className={turned(1, 'invite__page--families')}
         role="img"
-        aria-label="Son of Yellabai Jayasimha Reddy and Smt. Dattasri. Daughter of Kondeti Gopala Krishna and Smt. Durga Vani. We joyfully invite you to the Wedding."
+        aria-label="Son of Yellambhai Jayasimha Reddy and Smt. Dattasri. Daughter of Kondeti Gopala Krishna and Smt. Durga Vani. We joyfully invite you to the Wedding."
         onPointerDown={reduce ? undefined : onPondDown}
         onPointerMove={reduce ? undefined : onPondMove}
       >
