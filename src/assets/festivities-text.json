@@ -39,14 +39,14 @@
   {
    "file": "festivities-text-5.webp",
    "x": 0.128,
-   "y": 0.2145,
+   "y": 0.207,
    "w": 0.71022,
    "h": 0.057
   },
   {
    "file": "festivities-text-6.webp",
    "x": 0.10489,
-   "y": 0.2815,
+   "y": 0.267,
    "w": 0.68444,
    "h": 0.024,
    "flower": [
@@ -57,14 +57,14 @@
   {
    "file": "festivities-text-7.webp",
    "x": 0.29867,
-   "y": 0.3085,
+   "y": 0.2895,
    "w": 0.54044,
    "h": 0.056
   },
   {
    "file": "festivities-text-8.webp",
    "x": 0.11378,
-   "y": 0.374,
+   "y": 0.348,
    "w": 0.66222,
    "h": 0.024,
    "flower": [
@@ -74,15 +74,33 @@
   },
   {
    "file": "festivities-text-9.webp",
+   "x": 0.064,
+   "y": 0.3705,
+   "w": 0.77422,
+   "h": 0.0535
+  },
+  {
+   "file": "festivities-text-10.webp",
+   "x": 0.10756,
+   "y": 0.429,
+   "w": 0.672,
+   "h": 0.023,
+   "flower": [
+    0.46,
+    0.521
+   ]
+  },
+  {
+   "file": "festivities-text-11.webp",
    "x": 0.13067,
-   "y": 0.4005,
+   "y": 0.451,
    "w": 0.70844,
    "h": 0.0605
   },
   {
-   "file": "festivities-text-10.webp",
+   "file": "festivities-text-12.webp",
    "x": 0.26578,
-   "y": 0.4725,
+   "y": 0.5165,
    "w": 0.34933,
    "h": 0.0245,
    "flower": [
@@ -95,7 +113,7 @@
   {
    "file": "festivities-icon-2.webp",
    "x": 0.12889,
-   "y": 0.2115,
+   "y": 0.204,
    "w": 0.12444,
    "h": 0.068,
    "row": 4,
@@ -104,19 +122,28 @@
   {
    "file": "festivities-icon-1.webp",
    "x": 0.10222,
-   "y": 0.309,
+   "y": 0.29,
    "w": 0.14933,
    "h": 0.0565,
    "row": 6,
    "name": "haldi"
   },
   {
+   "file": "festivities-icon-3.webp",
+   "x": 0.11733,
+   "y": 0.369,
+   "w": 0.15644,
+   "h": 0.07,
+   "row": 8,
+   "name": "pellikuthuru"
+  },
+  {
    "file": "festivities-icon-4.webp",
    "x": 0.11467,
-   "y": 0.391,
+   "y": 0.4415,
    "w": 0.16889,
    "h": 0.0765,
-   "row": 8,
+   "row": 10,
    "name": "wedding"
   }
  ]

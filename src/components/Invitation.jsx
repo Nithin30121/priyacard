@@ -468,7 +468,7 @@ const VENUE_SHINE_TIMING = { duration: 2.55, ease: 'easeInOut', repeat: Infinity
 // draws out from its flower (the last one the closing ornament). When each piece of
 // festivities-text.json starts, top to bottom (seconds after the page arrives, before all of it
 // is quickened by QUICKER):
-const FESTIVITIES_UNVEIL_AT = [0.1, 0.4, 0.9, 1.6, 2.0, 2.3, 2.5, 2.8, 3.0, 3.3]
+const FESTIVITIES_UNVEIL_AT = [0.1, 0.4, 0.9, 1.6, 2.0, 2.3, 2.5, 2.8, 3.0, 3.3, 3.5, 3.8]
 const drawOut = ([l, r], delay) => {
   const flower = `inset(-30% ${((1 - r) * 100).toFixed(1)}% -30% ${(l * 100).toFixed(1)}%)`
   return {
@@ -1277,7 +1277,7 @@ export default function Invitation({ onSettled, onPage }) {
       <section
         className={turned(2, 'invite__page--festivities')}
         role="img"
-        aria-label="Wedding Festivities. Mehendi: 9 February 2027, 6:00 PM onwards. Haldi: 10 February 2027, 6:00 AM onwards. Wedding: 11 February 2027, 9:18 AM onwards."
+        aria-label="Wedding Festivities. Mehendi: 9 February 2027, 6:00 PM onwards. Haldi: 10 February 2027, 6:00 AM onwards. Pellikoduku Pellikuthuru: 10 February 2027, 11:30 AM onwards. Wedding: 11 February 2027, 9:18 AM onwards."
       >
         <div className="invite__depth">
           <div className="invite__fill" style={{ backgroundImage: `url(${festivitiesUrl})` }} aria-hidden="true" />

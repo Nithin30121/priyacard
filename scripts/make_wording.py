@@ -46,6 +46,8 @@ def face(kind, size):
     words, and for days and times one whose figures stand as tall as its capitals"""
     if kind == "script":
         return ImageFont.truetype(FONTS + "SnellRoundhand.ttc", size, index=SCRIPT_WEIGHT)
+    if kind == "script-black":  # the same, heavier (so its hairlines, a P's bowl, hold up when small)
+        return ImageFont.truetype(FONTS + "SnellRoundhand.ttc", size, index=2)
     if kind == "figures":
         return ImageFont.truetype("/System/Library/Fonts/Palatino.ttc", size, index=0)
     if kind == "figures-italic":    # and a word after them, in its italics
@@ -591,19 +593,41 @@ def shine(last):
 
 
 # ---------------------------------------------------------------------------------------------
-# The festivities page: its events are now the Mehendi, the Haldi and the Wedding, in that order,
-# each with its own picture (the Sangeet is no more). Each event's name, the bar beside it and
-# the mark between its day and its time are the picture's own; the day and the time are lettered
-# anew (the day where the old one began, the time ending where the old one ended, the mark
-# halfway between). With one event fewer, the three stand a little further apart, with the
-# dividers between them, and the closing ornament comes up after the last.
+# The festivities page: its events are now the Mehendi, the Haldi, the Pellikoduku Pellikuthuru
+# and the Wedding, in that order, each with its own picture (the Pellikoduku Pellikuthuru in the
+# Sangeet's row, with its drum). Each event's name, the bar beside it and the mark between its
+# day and its time are the picture's own; the day and the time are lettered anew (the day where
+# the old one began, the time ending FESTIVITIES_RIGHT across, the mark halfway between). The
+# Pellikoduku Pellikuthuru's name is lettered anew too, in a script like the picture's, a little
+# smaller than the others (it is long); a name given on more than one line grows its row as much
+# taller (its bar drawn out to match, its picture centred beside it). The events stand as far
+# apart as they first did, with the dividers between them, and the closing ornament after the
+# last.
 
-# (its name, the row it was drawn in, its picture, its day, its time)
+# (its name, the row it was drawn in, its picture, its day, its time[, its new name's lines, and
+# the old name there, by which to size them])
 FESTIVITIES_EVENTS = (
     ("mehendi", 6, "festivities-icon-2.webp", "9 Feb 2027", "6:00 PM"),
     ("haldi", 4, "festivities-icon-1.webp", "10 Feb 2027", "6:00 AM"),
+    ("pellikuthuru", 8, "festivities-icon-3.webp", "10 Feb 2027", "11:30 AM",
+     (("Pellikoduku Pellikuthuru",), "Sangeet")),
     ("wedding", 10, "festivities-icon-4.webp", "11 Feb 2027", "9:18 AM"),
 )
+FESTIVITIES_NAME_MOST = 0.8   # a new name at most this much of the others' size (less if it must, to fit)
+
+
+def swashed(text, size):
+    """`text` in the script, its capitals in its black weight (a P's bowl lost, smaller, in the
+    bold), as parts for coverage()"""
+    parts = []
+    for c in text:
+        kind = "script-black" if c.isupper() else "script"
+        if parts and parts[-1][1] == kind:
+            parts[-1] = (parts[-1][0] + c, kind, size)
+        else:
+            parts.append((c, kind, size))
+    return parts
+FESTIVITIES_NAME_GAP = 5      # between its lines' letters (pixels)
 # after each time, in the figures' italics and this much of their size; the times (with it) all
 # ending this far across (pixels), short of the flowers down the pillar; and to leave room for it,
 # the days and times this much of the old ones' size
@@ -611,10 +635,10 @@ FESTIVITIES_AFTER = "onwards"
 FESTIVITIES_AFTER_SIZE = 0.72
 FESTIVITIES_RIGHT = 940
 FESTIVITIES_FIGURES = 0.95
-FESTIVITIES_FIRST_BAR = 438   # where the first event's bar begins (pixels down; it was 423)
-FESTIVITIES_PITCH = 185       # from one event to the next (pixels down; it was 161 to 165)
-FESTIVITIES_DIVIDER = 125     # from an event's bar to the divider under it (it was 109 to 113)
-FESTIVITIES_CLOSING = 137     # from the last event's bar to the closing ornament (it was 124)
+FESTIVITIES_FIRST_BAR = 423   # where the first event's bar begins (pixels down; as it was)
+FESTIVITIES_PITCH = 162       # from one event to the next (pixels down; it was 161 to 165)
+FESTIVITIES_DIVIDER = 111     # from an event's bar to the divider under it (it was 109 to 113)
+FESTIVITIES_CLOSING = 124     # from the last event's bar to the closing ornament (as it was)
 
 
 def festivities():
@@ -638,14 +662,29 @@ def festivities():
     dated = [k + 1 for k, sl in enumerate(spans) if sl[0].start >= bar + 60]
     paint = Paint(np.where(np.isin(owner, dated)[..., None], rgba, 0))
 
-    def row(k, day, time):
-        """the event drawn in row k with a new day and time: (rgba, left, top, where its bar begins)"""
+    def lay(out, ink, x, y):
+        """`ink` (RGBA) laid over `out` with its corner at x, y"""
+        h, w = ink.shape[:2]
+        x, y = int(round(x)), int(round(y))
+        region = out[max(y, 0):y + h, x:x + w]
+        src = ink[max(-y, 0):max(-y, 0) + region.shape[0], :region.shape[1]]
+        a = src[..., 3:] / 255
+        region[..., :3] = region[..., :3] * (1 - a) + src[..., :3] * a     # (straight colour, as it is kept)
+        region[..., 3:] = region[..., 3:] * (1 - a) + src[..., 3:]
+        out[max(y, 0):y + h, x:x + w] = region
+
+    def row(k, day, time, named=None):
+        """the event drawn in row k with a new day and time (and, given `named`, a new name):
+        (rgba, left, top, where its bar begins, how much taller it has grown)"""
         rgba, x0, y0 = load(lines[k])
         owner, spans = parts(rgba)
-        bar_top = min(spans, key=lambda sl: sl[1].start)[0].start
         ids = range(1, len(spans) + 1)
         narrow = [i for i in ids if spans[i - 1][1].stop - spans[i - 1][1].start <= 12 and spans[i - 1][0].stop - spans[i - 1][0].start >= 35]
-        mark = next(i for i in narrow if spans[i - 1][1].start > 200)
+        # the bar beside the event (the first upright stroke) and the mark between its day and time
+        # (the last)
+        bar = min(narrow, key=lambda i: spans[i - 1][1].start)
+        mark = max(narrow, key=lambda i: spans[i - 1][1].start)
+        bar_top = spans[bar - 1][0].start
         dated = [i for i in ids if spans[i - 1][0].start >= bar_top + 60 and i not in narrow]
         lo = min(spans[i - 1][0].start for i in dated)
         hi = max(spans[i - 1][0].stop for i in dated)
@@ -662,8 +701,14 @@ def festivities():
         C, _ = coverage([("1", "figures", 40)])
         t, b, _, _ = extent(C)
         size = 40 * tall / (b - t) * (FESTIVITIES_FIGURES if FESTIVITIES_AFTER else 1)
-        out = np.zeros((kept.shape[0], kept.shape[1] + 200, 4), np.float32)
-        out[:, :kept.shape[1]] = kept
+        out = np.zeros((kept.shape[0] + 120, kept.shape[1] + 200, 4), np.float32)
+        out[:kept.shape[0], :kept.shape[1]] = kept
+        grow = 0
+        if named:
+            grow = renamed(out, rgba, owner, spans, ids, narrow, dated, bar, bar_top, x0, *named)
+            foot += grow
+            mark_img = np.pad(mark_img, ((0, out.shape[0] - mark_img.shape[0]), (0, 0), (0, 0)))
+            mark_img = np.roll(mark_img, grow, axis=0)
         spots = []
         time = ([(time + " ", "figures", size), (FESTIVITIES_AFTER, "figures-italic", size * FESTIVITIES_AFTER_SIZE)]
                 if FESTIVITIES_AFTER else [(time, "figures", size)])
@@ -675,39 +720,70 @@ def festivities():
             x = left - l if anchor == "left" else end - r
             y = int(round(foot - base))
             spots.append((x + l, x + r))
-            h, w = ink.shape[:2]
-            x, y = int(round(x)), y
-            region = out[max(y, 0):y + h, x:x + w]
-            src = ink[max(-y, 0):max(-y, 0) + region.shape[0], :region.shape[1]]
-            a = src[..., 3:] / 255
-            region[..., :3] = region[..., :3] * (1 - a) + src[..., :3] * a     # (straight colour, as it is kept)
-            region[..., 3:] = region[..., 3:] * (1 - a) + src[..., 3:]
-            out[max(y, 0):y + h, x:x + w] = region
+            lay(out, ink, x, y)
         # the mark between them, halfway
         print(day, "ends", x0 + spots[0][1], "and", " ".join(t for t, _, _ in time).strip(), "starts", x0 + spots[1][0],
               "ending", x0 + spots[1][1])
         ms = spans[mark - 1][1]
         shift = int(round((spots[0][1] + spots[1][0]) / 2 - (ms.start + ms.stop) / 2))
         moved = np.roll(mark_img, shift, axis=1)
-        a = moved[..., 3:] / 255
-        out[:, :moved.shape[1], :3] = out[:, :moved.shape[1], :3] * (1 - a) + moved[..., :3] * a
-        out[:, :moved.shape[1], 3:] = out[:, :moved.shape[1], 3:] * (1 - a) + moved[..., 3:]
-        return out, x0, y0, y0 + bar_top
+        lay(out, moved, 0, 0)
+        return out, x0, y0, y0 + bar_top, grow
+
+    def renamed(out, rgba, owner, spans, ids, narrow, dated, bar, bar_top, x0, named, was):
+        """the event's name in `out` (its row as drawn) lettered anew as the lines `named`, in a
+        script like the old one, `was`, and as tall at most (as wide as fits, short of
+        FESTIVITIES_RIGHT), the first on its line, the rest under it; the bar beside it drawn out
+        as much longer. Returns how much taller the row has grown."""
+        name = [i for i in ids if i not in narrow and i not in dated and spans[i - 1][1].start > spans[bar - 1][1].stop]
+        mine = np.isin(owner, name)
+        ys, xs = np.nonzero(mine & (rgba[..., 3] > 150) & (rgba[..., :3].mean(-1) > 150))
+        top, left, right = ys.min(), xs.min(), xs.max() + 1
+        paint_name = Paint(np.where(mine[..., None], rgba, 0))
+        C, base = coverage([(was, "script", 40)])
+        t, b, l, r = extent(C)
+        full = 40 * (right - left) / (r - l)
+        line = top + (base - t) * full / 40
+        widest = max(np.subtract(*extent(coverage(swashed(text, full))[0])[3:1:-1]) for text in named)
+        size = full * min(FESTIVITIES_NAME_MOST, (FESTIVITIES_RIGHT - x0 - left) / widest)
+        # the old name (and the bar) taken off
+        sl = spans[bar - 1]
+        stroke = np.where((owner == bar)[..., None], rgba, 0)[sl[0].start:sl[0].stop]
+        h = rgba.shape[0]
+        gone = np.pad(mine | (owner == bar), ((0, out.shape[0] - h), (0, out.shape[1] - rgba.shape[1])))
+        out[gone] = 0
+        first_line, below = line, None
+        for text in named:
+            C, base = coverage(swashed(text, size))
+            t, b, l, r = extent(C)
+            if below is not None:
+                line = below + FESTIVITIES_NAME_GAP + (base - t)
+            lay(out, paint_name.letter(C), left - l, line - base)
+            below = line + max(0, b - base)
+        grow = int(round(line - first_line))
+        # the bar, drawn out by as much
+        long = np.stack([np.asarray(Image.fromarray(stroke[..., c]).resize((stroke.shape[1], stroke.shape[0] + grow), Image.LANCZOS))
+                         for c in range(4)], -1).astype(np.float32)
+        long[..., 3] = np.clip(long[..., 3], 0, 255)
+        lay(out, long, 0, sl[0].start)
+        print(" / ".join(named), "size", round(size, 1), "(the others'", round(full, 1), "), the row", grow, "taller")
+        return grow
 
     stack, icon_at = [], []
     for k in range(4):                                            # the ornament, the title, its ornament
         rgba, x, y = load(lines[k])
         stack.append((rgba, x, y, lines[k]))
-    for j, (name, k, icon, day, time) in enumerate(FESTIVITIES_EVENTS):
-        rgba, x, y, bar = row(k, day, time)
-        down = FESTIVITIES_FIRST_BAR + j * FESTIVITIES_PITCH - bar
+    bar_new = FESTIVITIES_FIRST_BAR
+    for j, (name, k, icon, day, time, *named) in enumerate(FESTIVITIES_EVENTS):
+        rgba, x, y, bar, grow = row(k, day, time, *named)
+        down = bar_new - bar
         stack.append((rgba, x, y + down, {}))
-        icon_at.append((icon, name, len(stack) - 1, down))
-        under = (5, 7)[j] if j < 2 else 11                        # a divider, or at last the closing ornament
-        e = lines[under]
+        icon_at.append((icon, name, len(stack) - 1, down + grow // 2))
+        last = j == len(FESTIVITIES_EVENTS) - 1
+        e = lines[11 if last else (5, 7, 9)[j]]                     # a divider, or at last the closing ornament
         rgba, x, y = load(e)
-        bar_new = FESTIVITIES_FIRST_BAR + j * FESTIVITIES_PITCH
-        stack.append((rgba, x, bar_new + (FESTIVITIES_DIVIDER if j < 2 else FESTIVITIES_CLOSING), e))
+        stack.append((rgba, x, bar_new + grow + (FESTIVITIES_CLOSING if last else FESTIVITIES_DIVIDER), e))
+        bar_new += FESTIVITIES_PITCH + grow
 
     for f in [f for f in os.listdir(ASSETS) if f.startswith("festivities-text-") or
               (f.startswith("festivities-icon-") and "shine" not in f)]:
