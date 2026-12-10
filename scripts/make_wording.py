@@ -48,6 +48,8 @@ def face(kind, size):
         return ImageFont.truetype(FONTS + "SnellRoundhand.ttc", size, index=SCRIPT_WEIGHT)
     if kind == "figures":
         return ImageFont.truetype("/System/Library/Fonts/Palatino.ttc", size, index=0)
+    if kind == "figures-italic":    # and a word after them, in its italics
+        return ImageFont.truetype("/System/Library/Fonts/Palatino.ttc", size, index=1)
     if kind == "name":          # the venue's name: a sturdier book face
         return ImageFont.truetype(FONTS + "Baskerville.ttc", size, index=4)
     if kind == "place":         # and its city, in italics
@@ -345,7 +347,7 @@ FAMILIES_CLOSING = "Circle of Promises"
 # and a heading at the top of the page, in the same script and gold, in the open water between the
 # lily pads up there (its letters from row to row, pixels down), centred on the wording's middle
 FAMILIES_HEADING = "Our Families"
-FAMILIES_HEADING_ROWS = (68, 136)
+FAMILIES_HEADING_ROWS = (58, 146)
 FAMILIES_HEADING_MIDDLE = 600
 # and the line over it, worded so, in the old-style serif and the gold it was lettered in (the
 # typeface's letters a little wider than the picture's, so narrowed to theirs)
@@ -602,6 +604,13 @@ FESTIVITIES_EVENTS = (
     ("haldi", 4, "festivities-icon-1.webp", "10 Feb 2027", "6:00 AM"),
     ("wedding", 10, "festivities-icon-4.webp", "11 Feb 2027", "9:18 AM"),
 )
+# after each time, in the figures' italics and this much of their size; the times (with it) all
+# ending this far across (pixels), short of the flowers down the pillar; and to leave room for it,
+# the days and times this much of the old ones' size
+FESTIVITIES_AFTER = "onwards"
+FESTIVITIES_AFTER_SIZE = 0.72
+FESTIVITIES_RIGHT = 940
+FESTIVITIES_FIGURES = 0.95
 FESTIVITIES_FIRST_BAR = 438   # where the first event's bar begins (pixels down; it was 423)
 FESTIVITIES_PITCH = 185       # from one event to the next (pixels down; it was 161 to 165)
 FESTIVITIES_DIVIDER = 125     # from an event's bar to the divider under it (it was 109 to 113)
@@ -652,15 +661,18 @@ def festivities():
         # the new day and time, in the old ones' place, at their size
         C, _ = coverage([("1", "figures", 40)])
         t, b, _, _ = extent(C)
-        size = 40 * tall / (b - t)
-        out = np.zeros((kept.shape[0], kept.shape[1] + 80, 4), np.float32)
+        size = 40 * tall / (b - t) * (FESTIVITIES_FIGURES if FESTIVITIES_AFTER else 1)
+        out = np.zeros((kept.shape[0], kept.shape[1] + 200, 4), np.float32)
         out[:, :kept.shape[1]] = kept
         spots = []
-        for text, anchor in ((day, "left"), (time, "right")):
-            C, base = coverage([(text, "figures", size)])
+        time = ([(time + " ", "figures", size), (FESTIVITIES_AFTER, "figures-italic", size * FESTIVITIES_AFTER_SIZE)]
+                if FESTIVITIES_AFTER else [(time, "figures", size)])
+        end = FESTIVITIES_RIGHT - x0 if FESTIVITIES_AFTER else right
+        for words, anchor in (([(day, "figures", size)], "left"), (time, "right")):
+            C, base = coverage(words)
             t, b, l, r = extent(C)
             ink = paint.letter(C)
-            x = left - l if anchor == "left" else right - r
+            x = left - l if anchor == "left" else end - r
             y = int(round(foot - base))
             spots.append((x + l, x + r))
             h, w = ink.shape[:2]
@@ -672,6 +684,8 @@ def festivities():
             region[..., 3:] = region[..., 3:] * (1 - a) + src[..., 3:]
             out[max(y, 0):y + h, x:x + w] = region
         # the mark between them, halfway
+        print(day, "ends", x0 + spots[0][1], "and", " ".join(t for t, _, _ in time).strip(), "starts", x0 + spots[1][0],
+              "ending", x0 + spots[1][1])
         ms = spans[mark - 1][1]
         shift = int(round((spots[0][1] + spots[1][0]) / 2 - (ms.start + ms.stop) / 2))
         moved = np.roll(mark_img, shift, axis=1)

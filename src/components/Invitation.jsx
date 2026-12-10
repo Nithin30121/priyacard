@@ -1277,7 +1277,7 @@ export default function Invitation({ onSettled, onPage }) {
       <section
         className={turned(2, 'invite__page--festivities')}
         role="img"
-        aria-label="Wedding Festivities. Mehendi: 9 February 2027, 6:00 PM. Haldi: 10 February 2027, 6:00 AM. Wedding: 11 February 2027, 9:18 AM."
+        aria-label="Wedding Festivities. Mehendi: 9 February 2027, 6:00 PM onwards. Haldi: 10 February 2027, 6:00 AM onwards. Wedding: 11 February 2027, 9:18 AM onwards."
       >
         <div className="invite__depth">
           <div className="invite__fill" style={{ backgroundImage: `url(${festivitiesUrl})` }} aria-hidden="true" />
