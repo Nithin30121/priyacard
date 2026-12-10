@@ -2,80 +2,87 @@
  "lines": [
   {
    "file": "families-text-1.webp",
+   "x": 0.27289,
+   "y": 0.016,
+   "w": 0.50844,
+   "h": 0.07
+  },
+  {
+   "file": "families-text-2.webp",
    "x": 0.36533,
    "y": 0.117,
    "w": 0.32622,
    "h": 0.0725
   },
   {
-   "file": "families-text-2.webp",
+   "file": "families-text-3.webp",
    "x": 0.31111,
    "y": 0.195,
    "w": 0.33867,
    "h": 0.0305
   },
   {
-   "file": "families-text-3.webp",
+   "file": "families-text-4.webp",
    "x": 0.17067,
    "y": 0.2155,
    "w": 0.75022,
    "h": 0.073
   },
   {
-   "file": "families-text-4.webp",
+   "file": "families-text-5.webp",
    "x": 0.34311,
    "y": 0.254,
    "w": 0.39644,
    "h": 0.063
   },
   {
-   "file": "families-text-5.webp",
+   "file": "families-text-6.webp",
    "x": 0.36444,
    "y": 0.3145,
    "w": 0.35733,
    "h": 0.0355
   },
   {
-   "file": "families-text-6.webp",
+   "file": "families-text-7.webp",
    "x": 0.41244,
    "y": 0.358,
    "w": 0.26667,
    "h": 0.0425
   },
   {
-   "file": "families-text-7.webp",
+   "file": "families-text-8.webp",
    "x": 0.23289,
    "y": 0.3855,
    "w": 0.624,
    "h": 0.073
   },
   {
-   "file": "families-text-8.webp",
+   "file": "families-text-9.webp",
    "x": 0.304,
    "y": 0.424,
    "w": 0.47467,
    "h": 0.072
   },
   {
-   "file": "families-text-9.webp",
+   "file": "families-text-10.webp",
    "x": 0.31733,
    "y": 0.491,
    "w": 0.41244,
    "h": 0.0405
   },
   {
-   "file": "families-text-10.webp",
-   "x": 0.28267,
-   "y": 0.535,
-   "w": 0.50667,
-   "h": 0.037
+   "file": "families-text-11.webp",
+   "x": 0.23733,
+   "y": 0.524,
+   "w": 0.59289,
+   "h": 0.0605
   },
   {
-   "file": "families-text-11.webp",
-   "x": 0.22133,
-   "y": 0.572,
-   "w": 0.61333,
-   "h": 0.1785
+   "file": "families-text-12.webp",
+   "x": 0.13156,
+   "y": 0.591,
+   "w": 0.77956,
+   "h": 0.1595
   }
  ]
 }

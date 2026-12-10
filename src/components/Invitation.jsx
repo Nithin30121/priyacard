@@ -536,24 +536,28 @@ const FESTIVITIES_POP = {
 const FAMILIES_POP = { petals: [6, -4], lotus: [9, -6], feather: [12, -8], stones: [16, -11] }
 const POP_SPRING = { stiffness: 140, damping: 16, mass: 1 }
 
-// Pop-up book on the first page: as the clouds clear, its layers settle into place each at its own
-// speed: the pillar and its balcony glide in from the right with Radha leaning over it, the bushes
-// rise from below and, last, Krishna comes forward, so their hands meet at the lotus as all comes
-// to rest. As the page is swiped away they part a little again, like a pop-up book closing.
+// Pop-up book on the first page, gently: as the clouds clear, the whole picture settles into place
+// from a touch closer, and within it its layers glide the last little way each at its own speed:
+// the pillar and its balcony from the right with Radha leaning over it, the bushes up from below
+// and, last, Krishna forward, so their hands meet at the lotus as all comes to rest. As the page
+// is swiped away they part a little again, like a pop-up book closing. Only a little either way
+// (a few percent), and easing to a stop with no overshoot: further, and the gaps they open show
+// what is painted behind them.
 // `from`: where each starts (shares of the picture, and its size), after `delay` seconds; `away`:
 // how far it has parted (percent, and its size) once the next page has covered it. Krishna grows
 // from about his own middle.
-const PALACE_POP = { from: { x: '34%' }, delay: 0.3, away: { x: 12 } }
+const INVITE_ARRIVE_FROM = 1.04
+const INVITE_ARRIVE = { duration: 2.4, delay: 0.15, ease: [0.22, 0.61, 0.36, 1] }
+const PALACE_POP = { from: { x: '2%' }, delay: 0.3, away: { x: 2 } }
 const INVITATION_POP = {
   pillar: PALACE_POP,
   radha: PALACE_POP,
   balcony: PALACE_POP,
-  bushes: { from: { y: '18%' }, delay: 0.45, away: { y: 10 } },
-  krishna: { from: { y: '9%', scale: 0.9 }, delay: 0.6, away: { y: 5, scale: 0.94 }, origin: '48% 87%' },
+  bushes: { from: { y: '2.5%' }, delay: 0.45, away: { y: 2.5 } },
+  krishna: { from: { y: '1.8%', scale: 0.98 }, delay: 0.6, away: { y: 1.5, scale: 0.985 }, origin: '48% 87%' },
 }
-// slow enough to be seen once the mist the card arrives in has cleared (about half way there a
-// second in, all but there by two), with the faintest overshoot as each one lands
-const ARRIVE = { type: 'spring', stiffness: 10, damping: 4.7, mass: 1 }
+// (each as slow as the picture's own settling, starting a little after it)
+const ARRIVE = { duration: 2.4, ease: [0.22, 0.61, 0.36, 1] }
 // Tilt depth within the picture: as a camera focused on the couple, so tilting the phone slides
 // the open sky behind them the other way (pixels, at the fullest tilt; up and down a little
 // less), while the lettering, the petals and the out-of-focus flowers in front move with it. The
@@ -568,11 +572,12 @@ const RISE_FROM = { opacity: 0, y: 26, scaleY: 0.85 }
 const RISE_TO = { opacity: 1, y: 0, scaleY: 1 }
 const RISE = { duration: 0.8, ease: [0.22, 0.6, 0.3, 1] }
 const RISE_DELAY = 0.1
-const RISE_STAGGER = 0.1      // (eleven lines, all up in under two seconds)
+const RISE_STAGGER = 0.1      // (twelve lines, all up in two seconds)
 
-// Gold shimmer: once the wording has risen, a band of warm light sweeps across "Wedding" (the
-// last line) every few seconds, shaped by its letters (families-shine.webp, which covers the top
-// of that line, 236 pixels of the picture's 2000: the word, not the ornament beneath it)
+// Gold shimmer: once the wording has risen, a band of warm light sweeps across "Circle of
+// Promises" (the last line) every few seconds, shaped by its letters (families-shine.webp, made
+// with them by scripts/make_wording.py, which covers the top of that line, 236 pixels of the
+// picture's 2000: the words, not the ornament beneath them)
 const WEDDING = familiesTextLayout.lines[familiesTextLayout.lines.length - 1]
 const SHINE_BOX = {
   left: `${WEDDING.x * 100}%`,
@@ -583,18 +588,18 @@ const SHINE_BOX = {
 const SHINE_MASK = { WebkitMaskImage: `url(${familiesShineUrl})`, maskImage: `url(${familiesShineUrl})` }
 const SHINE_GLOW_MASK = { WebkitMaskImage: `url(${familiesShineGlowUrl})`, maskImage: `url(${familiesShineGlowUrl})` }
 const SHINE_DELAY = RISE_DELAY + (familiesTextLayout.lines.length - 1) * RISE_STAGGER + RISE.duration + 0.3
-// (from 112% to -12%: wholly off the word, so no glint rests on the W before "Wedding" rises or on
-// the g's tail between sweeps; at the speed and every 6.4 seconds as before)
+// (from 112% to -12%: wholly off the words, so no glint rests on the C before they rise or on
+// their ends between sweeps; at the speed and every 6.4 seconds as before)
 const SHINE_FROM = { backgroundPosition: '112% 0%' }
 const SHINE_TO = { backgroundPosition: '-12% 0%' }
 const SHINE = { duration: 2.36, ease: 'easeInOut', repeat: Infinity, repeatDelay: 4.04, delay: SHINE_DELAY - 0.23 }
 
-// An energetic pull-in: each line snaps in from large to its place with a little bounce, one
+// A gentle pull-in: each line eases in from a little larger to its place, with no bounce, one
 // after another in quick succession, then a glow sweeps over the names.
-const PULL_FROM = 1.7 // how large each line starts
+const PULL_FROM = 1.18 // how large each line starts
 const PULL_DELAY = 0.2 // seconds after the card arrives
 const PULL_STAGGER = 0.08
-const PULL_SPRING = { type: 'spring', stiffness: 260, damping: 18, mass: 0.9 }
+const PULL_SPRING = { type: 'spring', stiffness: 150, damping: 24, mass: 0.9 }
 const PULL_FADE = { duration: 0.3, ease: 'easeOut' }
 const LETTERING_SOFT = { duration: 1.2, delay: 0.3, ease: 'easeOut' }
 const GLOW_START = 1.15 // as the last line lands
@@ -775,8 +780,8 @@ export default function Invitation({ onSettled, onPage }) {
   const pageRef = useRef(0)
   // Scrolling is held until the card has come to rest, so the arrival is never interrupted.
   const [ready, setReady] = useState(false)
-  // the first page's layers have popped up into place, and it is not being swiped away: only
-  // then do its flowers sway (drawn over the picture as it rests)
+  // the first page's layers have glided into place, and it is not being swiped away: only then
+  // do its flowers sway (drawn over the picture as it rests)
   const [inviteArrived, setInviteArrived] = useState(false)
   const [inviteStill, setInviteStill] = useState(true)
   const breezeOn = inviteArrived && inviteStill
@@ -943,7 +948,7 @@ export default function Invitation({ onSettled, onPage }) {
       aria-label="Wedding invitation"
       tabIndex={0}
     >
-      <section className={turned(0)} role="img" aria-label="The Wedding of Priyanka and Vamshi Krishna">
+      <section className={turned(0)} role="img" aria-label="The Timeless Union of Priyanka and Vamshi Krishna">
         <div className="invite__depth">
           {/* the slow camera drift over the whole scene; none for reduced motion */}
           <motion.div
@@ -954,7 +959,12 @@ export default function Invitation({ onSettled, onPage }) {
             {/* the artwork softly extended to fill any screen shape, so nothing is ever cropped */}
             <div className="invite__fill" style={{ backgroundImage: `url(${invitationUrl})` }} aria-hidden="true" />
 
-            <motion.div className="invite__frame" initial={{ scale: reduce ? 1.02 : 1 }} animate={{ scale: 1 }} transition={SOFT_SETTLE}>
+            <motion.div
+              className="invite__frame"
+              initial={{ scale: reduce ? 1.02 : INVITE_ARRIVE_FROM }}
+              animate={{ scale: 1 }}
+              transition={reduce ? SOFT_SETTLE : INVITE_ARRIVE}
+            >
               {/* the picture in layers: the sky, sliding a little as the phone tilts ... */}
               <motion.img
                 className="invite__art"
@@ -998,7 +1008,7 @@ export default function Invitation({ onSettled, onPage }) {
                 <img src={invitationHazeUrl} alt="" draggable="false" style={HAZE.box} />
               </motion.div>
               {/* ... then the bushes, the pillar, Radha, the balcony and Krishna, back to front, each
-                  popping up into its place on the picture */}
+                  gliding gently into its place on the picture */}
               <div className="invite__layer invite__scene" aria-hidden="true">
                 {INVITATION_LAYERS.map((layer) => (
                   <ArrivingLayer
@@ -1164,7 +1174,7 @@ export default function Invitation({ onSettled, onPage }) {
       <section
         className={turned(1, 'invite__page--families')}
         role="img"
-        aria-label="Son of Yellambhai Jayasimha Reddy and Smt. Dattasri. Daughter of Kondeti Gopala Krishna and Smt. Durga Vani. We joyfully invite you to the Wedding."
+        aria-label="Our Families. Son of Yellambhai Jayasimha Reddy and Smt. Dattasri. Daughter of Kondeti Gopala Krishna and Smt. Durga Vani. We joyfully invite you to the Circle of Promises."
         onPointerDown={reduce ? undefined : onPondDown}
         onPointerMove={reduce ? undefined : onPondMove}
       >
@@ -1240,7 +1250,7 @@ export default function Invitation({ onSettled, onPage }) {
                   />
                 ),
               )}
-              {/* a gold shimmer sweeping across "Wedding" once the wording has risen */}
+              {/* a gold shimmer sweeping across "Circle of Promises" once the wording has risen */}
               {!reduce &&
                 familiesShown &&
                 [
@@ -1477,7 +1487,7 @@ export default function Invitation({ onSettled, onPage }) {
  *  goes (see POP), and still for reduced motion. `children`, if any, are shown in place of the
  *  layer's picture (the same picture in pieces). */
 /**
- * A layer of the first page, popping up into its place as the card arrives (from `pop.from`,
+ * A layer of the first page, gliding into its place as the card arrives (from `pop.from`,
  * after `pop.delay` seconds) and parting again as the page is swiped away (by `pop.away`), like a
  * pop-up book opening and closing. In place, and still, for reduced motion.
  */

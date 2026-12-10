@@ -1,6 +1,7 @@
 """The card's own details lettered into its pictures' wording, in place of the sample ones they
 were drawn with.
 
+    python3 scripts/make_wording.py invitation    the first page: its heading over the couple's names
     python3 scripts/make_wording.py families      the lotus page: the parents' names
     python3 scripts/make_wording.py festivities   the festivities page: the events, their days and times
     python3 scripts/make_wording.py ceremony      the ceremony page: its day, date and time
@@ -51,6 +52,8 @@ def face(kind, size):
         return ImageFont.truetype(FONTS + "Baskerville.ttc", size, index=4)
     if kind == "place":         # and its city, in italics
         return ImageFont.truetype(FONTS + "Charter.ttc", size, index=1)
+    if kind == "italic":        # the invitation's heading
+        return ImageFont.truetype(FONTS + "Hoefler Text.ttc", size, index=2)
     return ImageFont.truetype(FONTS + "Hoefler Text.ttc", size, index=0)
 
 
@@ -235,6 +238,74 @@ def saved(img, name, quality=94):
 
 
 # ---------------------------------------------------------------------------------------------
+# The invitation: its heading, over the couple's names, in the italic serif and the golden light it
+# was lettered in, its capitals as tall, centred where the old one was and on its line.
+
+INVITATION_HEADING = "The Timeless Union of"
+INVITATION_WAS = "The Wedding of"
+INVITATION_LINE = 1           # its line of the lettering (from 0, the ornament above it)
+INVITATION_WIDEST = 640       # no wider than this (pixels), clear of the flowers down the pillar
+
+
+def invitation():
+    lines = first("invitation-text.json")["lines"]
+    e = lines[INVITATION_LINE]
+    old = np.asarray(first(e["file"]).convert("RGB")).astype(np.float32)
+    x0, y0 = round(e["x"] * W), round(e["y"] * H)
+    gold = Light(old)
+    lum = old.mean(-1)
+    ys, xs = np.nonzero(lum > 110)
+    left, right = xs.min() + x0, xs.max() + 1 + x0
+    # its first capital, the T: how tall, and where it stands (on the line)
+    cap = np.flatnonzero((lum[:, xs.min():xs.min() + 22] > 110).any(1))
+    tall, line = cap.max() + 1 - cap.min(), cap.max() + 1 + y0
+    # the size, from the T set the same way, and the letters' width, from the old words so set
+    C, _ = coverage([("T", "italic", 40)])
+    size = 40 * tall / (extent(C)[1] - extent(C)[0])
+    C, _ = coverage([(INVITATION_WAS, "italic", size)])
+    wide = float(np.clip((right - left) / (extent(C)[3] - extent(C)[2]), 0.9, 1.1))
+    C, base = coverage([(INVITATION_HEADING, "italic", size)])
+    if (extent(C)[3] - extent(C)[2]) * wide > INVITATION_WIDEST:
+        size *= INVITATION_WIDEST / ((extent(C)[3] - extent(C)[2]) * wide)
+        C, base = coverage([(INVITATION_HEADING, "italic", size)])
+    C = np.asarray(Image.fromarray(C).resize((round(C.shape[1] * wide), C.shape[0]), Image.BOX))
+    ink = gold.letter(C)
+    ct, cb, cl, cr = extent(C)
+    x = int(round((left + right) / 2 - (cl + cr) / 2))
+    y = int(round(line - base))
+    ys, xs = np.nonzero(ink.max(-1) > 1)
+    ink = ink[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    x, y = x + xs.min(), y + ys.min()
+    h, w = ink.shape[:2]
+    saved(ink, e["file"])
+    layout = json.load(open(os.path.join(ASSETS, "invitation-text.json")))
+    layout["lines"][INVITATION_LINE] = {**layout["lines"][INVITATION_LINE],
+                                        "x": round(x / W, 5), "y": round(y / H, 5), "w": round(w / W, 5), "h": round(h / H, 5)}
+    json.dump(layout, open(os.path.join(ASSETS, "invitation-text.json"), "w"), indent=1)
+    print(INVITATION_HEADING, "size", round(size, 1), "letters", round(wide, 3), "as wide; at", x, y, w, h,
+          "(the old line", left, "to", right, ")")
+
+    # and the picture with its wording (the page's blurred surround, and the art the opening
+    # shows): where the old heading was (and its soft shadow), the hazy sky round it carried in
+    # smoothly, with the rest of the wording there added back and the new heading over it
+    picture = np.asarray(first("invitation.webp").convert("RGB")).astype(np.float32)
+    was, others, now = np.zeros_like(picture), np.zeros_like(picture), np.zeros_like(picture)
+    for k, f in enumerate(lines):
+        img = np.asarray(first(f["file"]).convert("RGB")).astype(np.float32)
+        ox, oy = round(f["x"] * W), round(f["y"] * H)
+        part = was if k == INVITATION_LINE else others
+        part[oy:oy + img.shape[0], ox:ox + img.shape[1]] = screen(part[oy:oy + img.shape[0], ox:ox + img.shape[1]], img)
+    now[y:y + h, x:x + w] = ink
+    # (the old heading's soft shadow round its letters too)
+    gone = ndi.binary_dilation((was.max(-1) > 2) | (now.max(-1) > 2), iterations=14)
+    sky = np.clip(255 - (255 - picture) * 255 / np.maximum(255 - others, 1), 0, 255)   # (its other wording taken off)
+    sky = membrane(sky, ndi.binary_dilation(gone, iterations=6), np.ones(gone.shape, bool))
+    gone = np.clip(ndi.gaussian_filter(gone.astype(np.float32), 4) * 1.5, 0, 1)
+    bare = picture * (1 - gone[..., None]) + screen(sky, others) * gone[..., None]
+    saved(screen(bare, now), "invitation.webp", 92)
+
+
+# ---------------------------------------------------------------------------------------------
 # The lotus page: "Son of <his parents>" and "Daughter of <hers>", each pair on two lines now, in
 # the script of the names they replace (their "and", and the "Smt.", in the serif of the
 # picture's "and"); the ornament above them raised into the open water above it, and all between
@@ -267,6 +338,87 @@ FAMILIES_LABEL_GAP = 0.55
 # in the piece holding "Wedding" (its own pixels), the strokes wholly below this row are those of
 # the ornament under the word
 FAMILIES_ORNAMENT_FROM = 240
+# and in the word's place, in the script of the names and the word's own gold, as wide as this at
+# most (pixels; the word was about 620, the longest line of names above 844) and no taller than the word was, centred in the room the
+# word had between the line above and the ornament
+FAMILIES_CLOSING = "Circle of Promises"
+# and a heading at the top of the page, in the same script and gold, in the open water between the
+# lily pads up there (its letters from row to row, pixels down), centred on the wording's middle
+FAMILIES_HEADING = "Our Families"
+FAMILIES_HEADING_ROWS = (68, 136)
+FAMILIES_HEADING_MIDDLE = 600
+# and the line over it, worded so, in the old-style serif and the gold it was lettered in (the
+# typeface's letters a little wider than the picture's, so narrowed to theirs)
+FAMILIES_INVITE = "We joyfully invite you to the"
+FAMILIES_INVITE_WAS = "We joyfully invite you to"
+FAMILIES_CLOSING_WIDEST = 820
+FAMILIES_CLOSING_ROOM = 120
+# the gold shimmer across it: over the top of its piece, this many pixels of the picture (the
+# card's box for it is as tall), on its letters (softened this much for the bloom with it)
+FAMILIES_SHINE_ROWS = 236
+FAMILIES_SHINE_SOFT = 7
+
+
+def reinvited(old, x0, y0):
+    """`old` (the light of "We joyfully invite you to", at `x0`, `y0` on the picture) as
+    FAMILIES_INVITE: as tall from its ascenders to its descenders, its letters as narrow, on its
+    line and centred where it was. Returns the new light and where it goes."""
+    gold = Light(old)
+    lum = old.mean(-1)
+    ys, xs = np.nonzero(lum > 100)
+    top, bottom, left, right = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    # (its W stands on the line)
+    cap = np.flatnonzero((lum[:, left:left + 30] > 100).any(1))
+    line = cap.max() + 1
+    C, _ = coverage([(FAMILIES_INVITE_WAS, "serif", 40)])
+    t, b, l, r = extent(C)
+    size = 40 * (bottom - top) / (b - t)
+    C, _ = coverage([(FAMILIES_INVITE_WAS, "serif", size)])
+    wide = float(np.clip((right - left) / (extent(C)[3] - extent(C)[2]), 0.85, 1.1))
+    C, base = coverage([(FAMILIES_INVITE, "serif", size)])
+    C = np.asarray(Image.fromarray(C).resize((round(C.shape[1] * wide), C.shape[0]), Image.BOX))
+    ink = gold.letter(C)
+    t, b, l, r = extent(C)
+    x = int(round(x0 + (left + right) / 2 - (l + r) / 2))
+    y = int(round(y0 + line - base))
+    print(FAMILIES_INVITE, "size", round(size, 1), "letters", round(wide, 3), "as wide;", x + l, "to", x + r,
+          "across (the old line", x0 + left, "to", x0 + right, ")")
+    return ink, x, y
+
+
+def heading(gold):
+    """FAMILIES_HEADING lettered in `gold`, and where it goes: (light, left, top)"""
+    C, _ = coverage([(FAMILIES_HEADING, "script", 100)])
+    t, b, l, r = extent(C)
+    top, bottom = FAMILIES_HEADING_ROWS
+    size = 100 * (bottom - top) / (b - t)
+    C, _ = coverage([(FAMILIES_HEADING, "script", size)])
+    t, b, l, r = extent(C)
+    x, y = FAMILIES_HEADING_MIDDLE - (l + r) / 2, top - t
+    print(FAMILIES_HEADING, "size", round(size, 1), "letters", round(x + l), "to", round(x + r), "across,", top, "to", bottom, "down")
+    return gold.letter(C), x, y
+
+
+def relettered(word, below):
+    """`word` (the light of "Wedding", its ornament taken off) as FAMILIES_CLOSING, the space it
+    had reaching down to row `below` (where the ornament under it begins)"""
+    gold = Light(word)
+    ys, xs = np.nonzero(word.mean(-1) > 100)
+    top, bottom, middle = ys.min(), ys.max() + 1, (xs.min() + xs.max() + 1) / 2
+    C, _ = coverage([(FAMILIES_CLOSING, "script", 100)])
+    t, b, l, r = extent(C)
+    size = 100 * min(FAMILIES_CLOSING_WIDEST / (r - l), (bottom - top) / (b - t))
+    C, _ = coverage([(FAMILIES_CLOSING, "script", size)])
+    ink = gold.letter(C)
+    t, b, l, r = extent(C)
+    x = int(round(middle - (l + r) / 2))
+    y = int(round((top + below) / 2 - (t + b) / 2))
+    assert x >= 0 and y >= 0 and x + ink.shape[1] <= word.shape[1] and y + ink.shape[0] <= word.shape[0], (x, y)
+    out = np.zeros_like(word)
+    out[y:y + ink.shape[0], x:x + ink.shape[1]] = ink
+    print(FAMILIES_CLOSING, "size", round(size, 1), "letters", x + l, "to", x + r, "across,", y + t, "to", y + b,
+          "down (the word was", xs.min(), "to", xs.max() + 1, "and", top, "to", bottom, ")")
+    return out
 
 
 def reornamented(wedding, ornament):
@@ -281,6 +433,8 @@ def reornamented(wedding, ornament):
     ys, xs = np.nonzero(np.isin(strokes, below) & (wedding.mean(-1) > 60))
     old = (ys.min() + ys.max() + 1) / 2, ys.max() + 1 - ys.min()
     word = eased(wedding * (~theirs)[..., None], region=~theirs, top=False, bottom=False)
+    if FAMILIES_CLOSING:
+        word = relettered(word, int(np.flatnonzero((wedding.mean(-1) > 60) & theirs)[0] // wedding.shape[1]))
     # (the old ornament's middle across: its lotus's, the largest of its strokes)
     lotus, n = ndi.label(np.isin(strokes, below) & (wedding.mean(-1) > 60))
     sl = ndi.find_objects(lotus)[int(np.argmax(ndi.sum(lotus > 0, lotus, range(1, n + 1))))]
@@ -326,6 +480,12 @@ def families():
     # cut from it)
     piece[0], piece[1], piece[3] = eased(piece[0]), eased(piece[1]), eased(piece[3])
     piece[5], piece[6] = eased(piece[5]), eased(piece[6], bottom=False)
+    if FAMILIES_INVITE != FAMILIES_INVITE_WAS:
+        piece[6], *at[6] = reinvited(np.asarray(first(lines[6]["file"]).convert("RGB")).astype(np.float32), *at[6])
+        at[6] = tuple(at[6])
+    # (room either side of "Wedding" for what takes its place)
+    piece[7] = np.pad(piece[7], ((0, 0), (FAMILIES_CLOSING_ROOM, FAMILIES_CLOSING_ROOM), (0, 0)))
+    at[7] = (at[7][0] - FAMILIES_CLOSING_ROOM, at[7][1])
     piece[7] = reornamented(piece[7], piece[0])
 
     def kept(i, down=0):
@@ -384,6 +544,8 @@ def families():
             y = add(piece[3], at[3][0], y) + gap
             y = add(daughter, at[4][0], y) + k * gap
     stack += [kept(5), kept(6), kept(7)]
+    if FAMILIES_HEADING:
+        stack.insert(0, heading(Light(np.asarray(first(lines[7]["file"]).convert("RGB")).astype(np.float32))))
 
     for f in [f for f in os.listdir(ASSETS) if f.startswith("families-text-")]:
         os.remove(os.path.join(ASSETS, f))
@@ -402,7 +564,28 @@ def families():
     # and the picture with its wording (the page's blurred surround, and the art the opening
     # shows): the plain pond with all of it added
     saved(screen(plain, light), "families.webp", 90)
+    shine(img)
     return light
+
+
+def shine(last):
+    """families-shine.webp: the letters of the lotus page's last line (white, their shape in the
+    alpha) over the top FAMILIES_SHINE_ROWS of its piece, for the gold light that sweeps across
+    them, and families-shine-glow.webp, the same softened into a halo, for the bloom with it"""
+    lum = (last / 255) @ np.array([0.299, 0.587, 0.114], np.float32)
+    cut = FAMILIES_SHINE_ROWS
+    alpha = np.zeros((cut, lum.shape[1]), np.float32)
+    rows = min(cut, lum.shape[0])
+    alpha[:rows] = np.clip((lum[:rows] - 0.3) / 0.4, 0, 1)
+    alpha = alpha * alpha * (3 - 2 * alpha)
+    alpha *= np.clip((cut - np.arange(cut)) / 14, 0, 1)[:, None]
+    rgba = np.zeros(alpha.shape + (4,), np.uint8)
+    rgba[..., :3] = 255
+    rgba[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(ASSETS, "families-shine.webp"), "WEBP", quality=90, method=6)
+    rgba[..., 3] = np.clip(ndi.gaussian_filter(alpha, FAMILIES_SHINE_SOFT) * 1.7 * 255 + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(rgba, "RGBA").save(os.path.join(ASSETS, "families-shine-glow.webp"), "WEBP", quality=85, method=6)
+    print("families-shine.webp and its glow", rgba.shape[1], "x", rgba.shape[0])
 
 
 # ---------------------------------------------------------------------------------------------
@@ -941,7 +1124,7 @@ def venue():
 
 
 if __name__ == "__main__":
-    pages = {"families": families, "festivities": festivities, "ceremony": ceremony, "venue": venue}
+    pages = {"invitation": invitation, "families": families, "festivities": festivities, "ceremony": ceremony, "venue": venue}
     if len(sys.argv) != 2 or sys.argv[1] not in pages:
         sys.exit(__doc__)
     pages[sys.argv[1]]()
