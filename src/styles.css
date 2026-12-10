@@ -21,6 +21,8 @@ body,
 body {
   background: #3a2463;
   overflow: hidden;
+  /* swipes and taps, but no pinch zoom (see main.jsx) */
+  touch-action: pan-x pan-y;
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
