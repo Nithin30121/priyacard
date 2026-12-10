@@ -662,6 +662,71 @@ body {
   }
 }
 
+/* a lily pad on the lotus page: it bobs, and within that drifts to and fro and turns a little
+   about its middle, carrying the lotus flower resting on it (which rocks on it, as the venue
+   page's flowers do), while its page can be seen (otherwise it rests exactly in place) */
+.invite__pad,
+.invite__pad > div {
+  position: absolute;
+}
+
+.invite__pad > div {
+  inset: 0;
+}
+
+.invite__scene .invite__pad > div > img {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.invite__scene--live .invite__pad {
+  animation: invite-bob var(--bob-time) ease-in-out var(--bob-delay) infinite alternate;
+}
+
+.invite__scene--live .invite__pad > div {
+  animation: invite-sway var(--sway-time) ease-in-out var(--sway-delay) infinite alternate;
+}
+
+/* something resting on the lotus page's water (a petal, the peacock feather): it drifts a little
+   this way and that, rising and settling as it goes (by --lift), and turns a little about its
+   middle, each in its own time, while its page can be seen */
+.invite__drift {
+  position: absolute;
+}
+
+.invite__scene .invite__drift img {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.invite__scene--live .invite__drift {
+  animation: invite-drift var(--drift-time) ease-in-out var(--drift-delay) infinite alternate;
+}
+
+.invite__scene--live .invite__drift img {
+  animation: invite-turn var(--turn-time) ease-in-out var(--turn-delay) infinite alternate;
+}
+
+@keyframes invite-drift {
+  from {
+    transform: translate(calc(var(--dx) * -1), calc(var(--dy) * -1)) scale(1);
+  }
+  to {
+    transform: translate(var(--dx), var(--dy)) scale(var(--lift, 1));
+  }
+}
+
+@keyframes invite-turn {
+  from {
+    transform: rotate(calc(var(--turn) * -1));
+  }
+  to {
+    transform: rotate(var(--turn));
+  }
+}
+
 /* a picture beside an event on the festivities page, popping up as its line is unveiled; the
    glint across the turmeric is drawn over it */
 .invite__icon {

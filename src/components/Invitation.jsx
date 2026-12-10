@@ -37,8 +37,13 @@ import familiesUrl from '../assets/families.webp'
 // scripts/make_textures.py from the two), so the wording can be animated
 import familiesPlainUrl from '../assets/families-plain.webp'
 import familiesTextLayout from '../assets/families-text.json'
-// where that page's water may move (made by scripts/make_textures.py)
-import familiesWaterUrl from '../assets/families-water.png'
+// …built up from its own layers so each can move on its own (made by
+// scripts/make_families_layers.py; stacked, they are exactly the picture): the pond alone, and over
+// it the petals floating on it, the lily pads and lotus flowers, the stones and the peacock feather
+import familiesBackdropUrl from '../assets/families-backdrop.webp'
+import familiesLayout from '../assets/families-layers.json'
+// where that page's water may move: all of the pond, as everything on it is a layer of its own
+import familiesPondUrl from '../assets/families-pond.png'
 import familiesShineUrl from '../assets/families-shine.webp'
 import familiesShineGlowUrl from '../assets/families-shine-glow.webp'
 // The third page: the schedule of the wedding festivities…
@@ -190,6 +195,75 @@ const CEREMONY_LOTUS = ceremonyLotusLayout.pieces.map((piece, i) => ({
   float: floating(piece, i, piece.w > 0.15),
 }))
 const CEREMONY_TEXT = ceremonyTextLayout.lines.map(placed)
+
+// the lotus page's layers on its pond, back to front, each where it sits on the picture: the
+// petals floating on it, one by one; the lily pads, pad by pad, with the clover between them and
+// each lotus flower resting on its pad; the stones; the peacock feather
+const FAMILIES_FILES = import.meta.glob(
+  ['../assets/families-{clover,stones,feather}.webp', '../assets/families-{petal,pad,flower}-*.webp'],
+  { eager: true, import: 'default' },
+)
+const placedFamilies = placedIn(FAMILIES_FILES)
+const FAMILIES_LAYERS = Object.fromEntries(familiesLayout.layers.map((layer) => [layer.name, placedFamilies(layer)]))
+const FAMILIES_CLOVER = placedFamilies(familiesLayout.lotus.clover)
+// Floating lily pads: each pad (or clump of pads) bobs, drifts a little to and fro and turns a
+// little about its middle, each in its own time (the large ones more slowly and less steeply), as
+// the ceremony page's lotus do; a lotus flower rides on its pad and rocks gently on it about its
+// heart, in its own time again. The pads with a flower come last, so no other pad covers a flower.
+const FAMILIES_PADS = familiesLayout.lotus.pads
+  .map((pad, i) => {
+    const flower = pad.flower && {
+      src: FAMILIES_FILES[`../assets/${pad.flower.file}`],
+      // (where it sits on its pad, as a share of the pad)
+      box: {
+        left: `${((pad.flower.x - pad.x) / pad.w) * 100}%`,
+        top: `${((pad.flower.y - pad.y) / pad.h) * 100}%`,
+        width: `${(pad.flower.w / pad.w) * 100}%`,
+        height: `${(pad.flower.h / pad.h) * 100}%`,
+      },
+      rock: {
+        transformOrigin: `${pad.flower.ox * 100}% ${pad.flower.oy * 100}%`,
+        '--tilt': `${(1.6 + unit(i + 80, 5) * 0.8).toFixed(2)}deg`,
+        '--tilt-2': `${(0.8 + unit(i + 80, 6) * 0.4).toFixed(2)}deg`,
+        '--rock-time': `${(4.4 + unit(i + 80, 7) * 1.8).toFixed(2)}s`,
+        '--rock-time-2': `${(6.8 + unit(i + 80, 8) * 2.6).toFixed(2)}s`,
+        '--rock-delay': `${(-unit(i + 80, 9) * 6).toFixed(2)}s`,
+        '--rock-delay-2': `${(-unit(i + 80, 10) * 9).toFixed(2)}s`,
+      },
+    }
+    return { ...placedFamilies(pad), float: floating(pad, i + 80, pad.w > 0.15), flower }
+  })
+  .sort((a, b) => Boolean(a.flower) - Boolean(b.flower))
+// Drifting petals: each petal floating on the pond drifts slowly a few pixels (of the picture)
+// this way and that and turns a little, each its own way and in its own time
+const FAMILIES_PETALS = familiesLayout.petals.map((petal, i) => {
+  const reach = 3 + unit(i + 100, 1) * 2.5
+  const way = unit(i + 100, 2) * Math.PI * 2
+  return {
+    ...placedFamilies(petal),
+    drift: {
+      '--dx': `${((reach * Math.cos(way)) / (petal.w * 1125)) * 100}%`,
+      '--dy': `${((reach * Math.sin(way)) / (petal.h * 2000)) * 100}%`,
+      '--turn': `${(5 + unit(i + 100, 3) * 5).toFixed(2)}deg`,
+      '--drift-time': `${(7 + unit(i + 100, 4) * 5).toFixed(2)}s`,
+      '--turn-time': `${(5.5 + unit(i + 100, 5) * 4).toFixed(2)}s`,
+      '--drift-delay': `${(-unit(i + 100, 6) * 12).toFixed(2)}s`,
+      '--turn-delay': `${(-unit(i + 100, 7) * 10).toFixed(2)}s`,
+    },
+  }
+})
+// The peacock feather on the water: it rocks slowly about its middle, and rises and settles a
+// little (a few pixels of the picture) as the water lifts it
+const FAMILIES_FEATHER_DRIFT = {
+  '--dx': `${(1.5 / 748) * 100}%`,
+  '--dy': `${(2.5 / 363) * 100}%`,
+  '--lift': 1.01,
+  '--turn': '0.9deg',
+  '--drift-time': '5.8s',
+  '--turn-time': '8.6s',
+  '--drift-delay': '-2.1s',
+  '--turn-delay': '-5.3s',
+}
 
 // the festivities page's layers (the pillar, the pond, Krishna, the swan, the lotus, Radha and the
 // flowers out of focus, back to front) over its sky, and its wording, piece by piece, top to
@@ -426,6 +500,10 @@ const FESTIVITIES_POP = {
   radha: [14, -10],
   near: [20, -14],
 }
+// The lotus page, the same way: the pond and its wording go with the page; then the petals
+// floating on it, the lily pads and lotus flowers (going on above the top, so none is ever cut
+// off as they come), the peacock feather and, nearest of all, the stones
+const FAMILIES_POP = { petals: [6, -4], lotus: [9, -6], feather: [12, -8], stones: [16, -11] }
 const POP_SPRING = { stiffness: 140, damping: 16, mass: 1 }
 
 // Pop-up book on the first page: as the clouds clear, its layers settle into place each at its own
@@ -515,6 +593,12 @@ export const invitationAssets = [
   flowersRightUrl,
   ...LETTERING.map((l) => l.src),
   familiesPlainUrl,
+  familiesBackdropUrl,
+  ...FAMILIES_PETALS.map((l) => l.src),
+  FAMILIES_CLOVER.src,
+  ...FAMILIES_PADS.flatMap((l) => (l.flower ? [l.src, l.flower.src] : [l.src])),
+  FAMILIES_LAYERS.stones.src,
+  FAMILIES_LAYERS.feather.src,
   ...FAMILIES_TEXT.map((l) => l.src),
   familiesShineUrl,
   familiesShineGlowUrl,
@@ -1053,19 +1137,56 @@ export default function Invitation({ onSettled, onPage }) {
         <div className="invite__depth">
           <div className="invite__fill" style={{ backgroundImage: `url(${familiesPlainUrl})` }} aria-hidden="true" />
           <motion.div className="invite__frame" style={{ scale: lotus.scale, opacity: lotus.opacity }}>
-            <img className="invite__art" src={familiesPlainUrl} alt="" draggable="false" />
-            {/* the pond's water gently moving and glinting, beneath the wording too; still for
-                reduced motion */}
+            <img className="invite__art" src={familiesBackdropUrl} alt="" draggable="false" />
+            {/* the pond's water gently moving and glinting, beneath everything on it and the wording
+                too; still for reduced motion */}
             {!reduce && (
               <LivingPicture
                 className="invite__art invite__living"
-                src={familiesPlainUrl}
-                mapSrc={familiesWaterUrl}
+                src={familiesBackdropUrl}
+                mapSrc={familiesPondUrl}
                 fragment={POND}
                 active={lotusInView}
                 controlRef={pondRef}
               />
             )}
+            {/* on the pond, back to front: the petals floating on it, drifting; the lily pads
+                floating, each lotus flower rocking on its pad; the stones; the peacock feather
+                rocking on the water; each coming and going at its own speed like the layers of a
+                pop-up book (all resting in place for reduced motion) */}
+            <div
+              className={`invite__layer invite__scene${lotusInView && !reduce ? ' invite__scene--live' : ''}`}
+              aria-hidden="true"
+            >
+              <PopLayer layer={{ name: 'petals' }} pop={FAMILIES_POP.petals} at={at} page={1} reduce={reduce}>
+                {FAMILIES_PETALS.map((petal) => (
+                  <div key={petal.file} className="invite__drift" style={{ ...petal.box, ...petal.drift }}>
+                    <img src={petal.src} alt="" draggable="false" />
+                  </div>
+                ))}
+              </PopLayer>
+              <PopLayer layer={{ name: 'lotus' }} pop={FAMILIES_POP.lotus} at={at} page={1} reduce={reduce}>
+                <img src={FAMILIES_CLOVER.src} alt="" draggable="false" style={FAMILIES_CLOVER.box} />
+                {FAMILIES_PADS.map((pad) => (
+                  <div key={pad.file} className="invite__pad" style={{ ...pad.box, ...pad.float }}>
+                    <div>
+                      <img src={pad.src} alt="" draggable="false" />
+                      {pad.flower && (
+                        <div className="invite__rock" style={{ ...pad.flower.box, ...pad.flower.rock }}>
+                          <img src={pad.flower.src} alt="" draggable="false" />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </PopLayer>
+              <PopLayer layer={FAMILIES_LAYERS.stones} pop={FAMILIES_POP.stones} at={at} page={1} reduce={reduce} />
+              <PopLayer layer={FAMILIES_LAYERS.feather} pop={FAMILIES_POP.feather} at={at} page={1} reduce={reduce}>
+                <div className="invite__drift" style={{ ...FAMILIES_LAYERS.feather.box, ...FAMILIES_FEATHER_DRIFT }}>
+                  <img src={FAMILIES_LAYERS.feather.src} alt="" draggable="false" />
+                </div>
+              </PopLayer>
+            </div>
             {/* the wording, as light on the water: each line rises from the water as the page
                 arrives (simply there for reduced motion) */}
             <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
