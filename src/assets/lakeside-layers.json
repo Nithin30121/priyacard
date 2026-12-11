@@ -1,0 +1,56 @@
+{
+ "layers": [
+  {
+   "name": "lake",
+   "file": "lakeside-lake.webp",
+   "x": 0.0,
+   "y": 0.6655,
+   "w": 1.0,
+   "h": 0.2975
+  },
+  {
+   "name": "terrace",
+   "file": "lakeside-terrace.webp",
+   "x": 0.0,
+   "y": 0.151,
+   "w": 1.0,
+   "h": 0.849
+  },
+  {
+   "name": "sun",
+   "file": "lakeside-sun.webp",
+   "x": 0.0,
+   "y": 0.0,
+   "w": 0.52711,
+   "h": 0.344
+  },
+  {
+   "name": "flowers",
+   "file": "lakeside-flowers.webp",
+   "x": 0.0,
+   "y": 0.0,
+   "w": 1.0,
+   "h": 1.0
+  },
+  {
+   "name": "glow",
+   "file": "lakeside-glow.webp",
+   "x": 0.0,
+   "y": 0.0,
+   "w": 0.53778,
+   "h": 0.35
+  }
+ ],
+ "living": {
+  "file": "lakeside-living.webp",
+  "map": "lakeside-living-map.png",
+  "x": 0,
+  "y": 0,
+  "w": 1,
+  "h": 1
+ },
+ "sun": {
+  "x": 0.11733,
+  "y": 0.1135
+ }
+}

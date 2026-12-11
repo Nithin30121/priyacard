@@ -409,6 +409,28 @@ body {
   background: #4a2560;
 }
 
+.invite__page--lakeside {
+  --ar: 1125 / 2000;
+  background: #a8708a;
+}
+
+/* the lakeside sun's glow, while its page can be seen: breathing, and turning a little to and fro
+   about the sun, so its rays drift slowly through the leaves */
+.invite__scene--live .invite__scene-glow {
+  animation: sun-breathes 7s ease-in-out infinite alternate;
+}
+
+@keyframes sun-breathes {
+  from {
+    opacity: 0.78;
+    transform: rotate(-1.4deg);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(1.4deg);
+  }
+}
+
 .invite__depth {
   position: absolute;
   inset: 0;

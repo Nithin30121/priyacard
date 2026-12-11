@@ -84,6 +84,17 @@ import venueBreezeMapUrl from '../assets/venue-breeze-map.png'
 import venueShineUrl from '../assets/venue-code-shine.webp'
 import venueShineGlowUrl from '../assets/venue-code-shine-glow.webp'
 import venueLotusLayout from '../assets/venue-lotus.json'
+// The sixth page: a marble terrace by a lake at sunset, the palace across the water…
+import lakesideUrl from '../assets/lakeside.webp'
+// …built up from its own layers so each can move on its own (made by scripts/make_lakeside.py from
+// the hand-made layers for it; stacked, they are the picture): the sky, then back to front the
+// lake with the palace and the hills, the terrace, the sun low behind the leaves, the flowering
+// vines framing it all and the sun's glow and rays over them
+import lakesideBackdropUrl from '../assets/lakeside-backdrop.webp'
+import lakesideLayout from '../assets/lakeside-layers.json'
+// …and what moves on it at rest: the lake rippling, the flowers in the breeze and the lotus in the
+// golden bowl (made by scripts/make_lakeside.py)
+import lakesideLivingMapUrl from '../assets/lakeside-living-map.png'
 import LivingPicture from './LivingPicture.jsx'
 import PetalFall, { WISTERIA } from './PetalFall.jsx'
 import PondPetals from './PondPetals.jsx'
@@ -333,6 +344,18 @@ const VENUE_BREEZE = placedVenue(venueLayout.breeze)
 // its stem, each in its own time and by its own few degrees, while the lily pads stay where they
 // float
 const VENUE_LOTUS_REST = placedVenue(venueLotusLayout.rest)
+// the lakeside page's layers (the lake, the terrace, the sun, the flowers and the sun's glow, back
+// to front) over its sky, each where it sits on the picture
+const LAKESIDE_FILES = import.meta.glob('../assets/lakeside-*.webp', { eager: true, import: 'default' })
+const LAKESIDE_LAYERS = lakesideLayout.layers.map(placedIn(LAKESIDE_FILES))
+// the sun's glow is over all the rest, even what moves at rest (the page, drawn moving, under it)
+const LAKESIDE_GLOW = LAKESIDE_LAYERS.find((layer) => layer.name === 'glow')
+const LAKESIDE_BELOW = LAKESIDE_LAYERS.filter((layer) => layer !== LAKESIDE_GLOW)
+const LAKESIDE_LIVING = placedIn(LAKESIDE_FILES)(lakesideLayout.living)
+// The glow breathes and its rays drift slowly to and fro, about the sun
+const LAKESIDE_SUN_ORIGIN = `${((lakesideLayout.sun.x - LAKESIDE_GLOW.x) / LAKESIDE_GLOW.w) * 100}% ${
+  ((lakesideLayout.sun.y - LAKESIDE_GLOW.y) / LAKESIDE_GLOW.h) * 100
+}%`
 const VENUE_LOTUS = venueLotusLayout.pieces.map((piece, i) => {
   const tilt = 2.8 + unit(i + 40, 5) * 1.2
   return {
@@ -507,8 +530,8 @@ const TURMERIC_SHINE_TIMING = { duration: 1.4, ease: 'easeInOut', repeat: Infini
 // couple and, nearest of all, the lotus. Each lags behind as the page arrives and runs ahead as it
 // leaves (by these shares of the picture's height), then springs into its place once the page
 // has settled.
-// the five pages, by number: each has a resting place for a swipe
-const PAGE_STOPS = [0, 1, 2, 3, 4]
+// the six pages, by number: each has a resting place for a swipe
+const PAGE_STOPS = [0, 1, 2, 3, 4, 5]
 
 const POP = { arch: [5, -3], water: [9, -6], couple: [13, -9], lotus: [20, -14] }
 // The venue page, the same way: the sky, its wording and the venue's emblem go with the page; then
@@ -534,6 +557,11 @@ const FESTIVITIES_POP = {
 // floating on it, the lily pads and lotus flowers (going on above the top, so none is ever cut
 // off as they come), the peacock feather and, nearest of all, the stones
 const FAMILIES_POP = { petals: [6, -4], lotus: [9, -6], feather: [12, -8], stones: [16, -11] }
+// The lakeside page, the same way: the sky, the sun and its glow go with the page; then the lake
+// with the palace, the terrace and, nearest of all, the flowers framing it
+const LAKESIDE_POP = { lake: [4, -3], terrace: [8, -5], flowers: [15, -10] }
+// a few pink petals drifting down from the flowers along the top
+const LAKESIDE_PETALS_FROM = [[0, 0.75], [0.82, 1]]
 const POP_SPRING = { stiffness: 140, damping: 16, mass: 1 }
 
 // Pop-up book on the first page, gently: as the clouds clear, the whole picture settles into place
@@ -617,7 +645,7 @@ const DRIFT_LOOP = { duration: 30, delay: 2.6, ease: 'easeInOut', repeat: Infini
 
 export { invitationUrl }
 /** Each page's artwork, in order (the page backdrop on desktop follows these). */
-export const pageArt = [invitationUrl, familiesUrl, festivitiesUrl, ceremonyUrl, venueUrl]
+export const pageArt = [invitationUrl, familiesUrl, festivitiesUrl, ceremonyUrl, venueUrl, lakesideUrl]
 /** Everything the card shows, so it can be decoded before the flight ends. */
 export const invitationAssets = [
   invitationBackdropUrl,
@@ -663,6 +691,10 @@ export const invitationAssets = [
   venueShineGlowUrl,
   VENUE_LOTUS_REST.src,
   ...VENUE_LOTUS.map((l) => l.src),
+  lakesideBackdropUrl,
+  ...LAKESIDE_LAYERS.map((l) => l.src),
+  LAKESIDE_LIVING.src,
+  lakesideLivingMapUrl,
   ...pageArt,
 ]
 
@@ -674,7 +706,7 @@ export const invitationAssets = [
  *
  * Once it has settled, swiping up turns to the next pages: the families' invitation (with its
  * gently moving water), the wedding festivities (built up from its layers), the wedding
- * ceremony, then the venue and location.
+ * ceremony, the venue and location, then the lakeside at sunset.
  */
 export default function Invitation({ onSettled, onPage }) {
   const reduce = useReducedMotion()
@@ -794,6 +826,8 @@ export default function Invitation({ onSettled, onPage }) {
   const [ceremonyInView, setCeremonyInView] = useState(false)
   const [venueInView, setVenueInView] = useState(false)
   const [venueSettled, setVenueSettled] = useState(false)
+  const [lakesideInView, setLakesideInView] = useState(false)
+  const [lakesideSettled, setLakesideSettled] = useState(false)
   // the lotus page's wording rises from the water on each arrival; it goes back under (out of
   // sight) once the page is fully off screen, so it is ready to rise again
   const [familiesShown, setFamiliesShown] = useState(false)
@@ -828,8 +862,8 @@ export default function Invitation({ onSettled, onPage }) {
   const landPetal = (u, v, strength) => pondRef.current?.rippleAt(u, v, strength)
 
   // the breeze, while a page with flowers in it can be seen (the invitation, the festivities, the
-  // venue)
-  const breezy = inviteInView || festivitiesInView || venueInView
+  // venue, the lakeside)
+  const breezy = inviteInView || festivitiesInView || venueInView || lakesideInView
   const wind = useMotionValue(GUSTS[0])
   useEffect(() => {
     if (reduce || !breezy) return
@@ -898,16 +932,18 @@ export default function Invitation({ onSettled, onPage }) {
     setInviteStill(v < 0.003)
     setFestivitiesInView(v > 1.001 && v < 2.999)
     setCeremonyInView(v > 2.001 && v < 3.999)
-    setVenueInView(v > 3.001)
-    setVenueSettled(v > 3.995)
+    setVenueInView(v > 3.001 && v < 4.999)
+    setVenueSettled(v > 3.995 && v < 4.005)
+    setLakesideInView(v > 4.001)
+    setLakesideSettled(v > 4.995)
     if (v > 0.55 && v < 1.45) setFamiliesShown(true)
     else if (v < 0.2 || v > 1.8) setFamiliesShown(false)
     if (v > 1.55 && v < 2.45) setFestivitiesShown(true)
     else if (v < 1.2 || v > 2.8) setFestivitiesShown(false)
     if (v > 2.55 && v < 3.45) setCeremonyShown(true)
     else if (v < 2.2 || v > 3.8) setCeremonyShown(false)
-    if (v > 3.55) setVenueShown(true)
-    else if (v < 3.2) setVenueShown(false)
+    if (v > 3.55 && v < 4.45) setVenueShown(true)
+    else if (v < 3.2 || v > 4.8) setVenueShown(false)
     const page = Math.round(v)
     if (page !== pageRef.current) {
       pageRef.current = page
@@ -924,6 +960,7 @@ export default function Invitation({ onSettled, onPage }) {
   const festivities = usePageDepth(at, 2, reduce)
   const ceremony = usePageDepth(at, 3, reduce)
   const venue = usePageDepth(at, 4, reduce)
+  const lakeside = usePageDepth(at, 5, reduce)
 
   const settle = () => {
     setReady(true)
@@ -1382,7 +1419,7 @@ export default function Invitation({ onSettled, onPage }) {
       </section>
 
       <section
-        className="invite__page invite__page--venue"
+        className={turned(4, 'invite__page--venue')}
         role="group"
         aria-label="Venue and Location. The Bliss at Aubrey, Aubrey, Texas, USA. Scan or tap the QR code for the location."
       >
@@ -1471,6 +1508,71 @@ export default function Invitation({ onSettled, onPage }) {
               aria-label="Open The Bliss at Aubrey in Google Maps"
             />
           </div>
+        </motion.div>
+        <motion.div className="invite__shade" style={{ opacity: venue.shade }} aria-hidden="true" />
+      </section>
+
+      <section
+        className={turned(5, 'invite__page--lakeside')}
+        role="img"
+        aria-label="A marble terrace by a lake at sunset, a palace across the water, framed by flowering vines"
+      >
+        <div className="invite__fill" style={{ backgroundImage: `url(${lakesideUrl})` }} aria-hidden="true" />
+        <motion.div className="invite__frame" style={{ scale: lakeside.scale, opacity: lakeside.opacity }}>
+          <img className="invite__art" src={lakesideBackdropUrl} alt="" draggable="false" />
+          {/* back to front over the sky: the lake with the palace, the terrace, the sun behind the
+              leaves and the flowers, each coming at its own speed like the layers of a pop-up book */}
+          <div
+            className={`invite__layer invite__scene${lakesideInView && !reduce ? ' invite__scene--live' : ''}`}
+            aria-hidden="true"
+          >
+            {LAKESIDE_BELOW.map((layer) =>
+              LAKESIDE_POP[layer.name] ? (
+                <PopLayer key={layer.name} layer={layer} pop={LAKESIDE_POP[layer.name]} at={at} page={5} reduce={reduce} />
+              ) : (
+                <div key={layer.name} className="invite__scene-plane">
+                  <img className={`invite__scene-${layer.name}`} src={layer.src} alt="" draggable="false" style={layer.box} />
+                </div>
+              ),
+            )}
+            {/* once the page has settled: the lake rippling, the sun's path on it glinting, the
+                flowers swaying in the breeze and the lotus bobbing in the golden bowl (gone as soon
+                as the page moves); none for reduced motion */}
+            {!reduce && (
+              <div className={`invite__scene-plane invite__breeze${lakesideSettled ? ' invite__breeze--on' : ''}`}>
+                <LivingPicture
+                  className="invite__living invite__falls"
+                  style={LAKESIDE_LIVING.box}
+                  src={LAKESIDE_LIVING.src}
+                  mapSrc={lakesideLivingMapUrl}
+                  fragment={NIGHT_BREEZE}
+                  active={lakesideSettled}
+                  wind={wind}
+                />
+              </div>
+            )}
+            {/* the sun's glow over it all, breathing, its rays drifting slowly */}
+            <div className="invite__scene-plane">
+              <img
+                className="invite__scene-glow"
+                src={LAKESIDE_GLOW.src}
+                alt=""
+                draggable="false"
+                style={{ ...LAKESIDE_GLOW.box, transformOrigin: LAKESIDE_SUN_ORIGIN }}
+              />
+            </div>
+          </div>
+          {/* a few petals drifting down over it all; none for reduced motion */}
+          {!reduce && (
+            <PetalFall
+              className="invite__petals"
+              active={lakesideInView}
+              count={12}
+              breeze={10}
+              scale={0.85}
+              from={LAKESIDE_PETALS_FROM}
+            />
+          )}
         </motion.div>
       </section>
 
