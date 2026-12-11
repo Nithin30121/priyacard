@@ -95,6 +95,8 @@ import lakesideLayout from '../assets/lakeside-layers.json'
 // …and what moves on it at rest: the lake rippling, the flowers in the breeze and the lotus in the
 // golden bowl (made by scripts/make_lakeside.py)
 import lakesideLivingMapUrl from '../assets/lakeside-living-map.png'
+// …and its wording, the RSVP, piece by piece, with its "RSVP NOW" button (made by the same script)
+import lakesideTextLayout from '../assets/lakeside-text.json'
 import LivingPicture from './LivingPicture.jsx'
 import PetalFall, { WISTERIA } from './PetalFall.jsx'
 import PondPetals from './PondPetals.jsx'
@@ -352,6 +354,26 @@ const LAKESIDE_LAYERS = lakesideLayout.layers.map(placedIn(LAKESIDE_FILES))
 const LAKESIDE_GLOW = LAKESIDE_LAYERS.find((layer) => layer.name === 'glow')
 const LAKESIDE_BELOW = LAKESIDE_LAYERS.filter((layer) => layer !== LAKESIDE_GLOW)
 const LAKESIDE_LIVING = placedIn(LAKESIDE_FILES)(lakesideLayout.living)
+// the RSVP on its sky, piece by piece, top to bottom, and the button under it: the button's picture
+// (with its shadow round it) placed on the button itself, the part that takes a tap
+const LAKESIDE_TEXT = lakesideTextLayout.lines.map(placedIn(LAKESIDE_FILES))
+const LAKESIDE_BUTTON = placedIn(LAKESIDE_FILES)(lakesideTextLayout.button)
+const LAKESIDE_LINK_BOX = placedIn({})(lakesideTextLayout.link).box
+const LAKESIDE_BUTTON_ART = (({ button: b, link: l }) => ({
+  left: `${((b.x - l.x) / l.w) * 100}%`,
+  top: `${((b.y - l.y) / l.h) * 100}%`,
+  width: `${(b.w / l.w) * 100}%`,
+  height: `${(b.h / l.h) * 100}%`,
+}))(lakesideTextLayout)
+// where "RSVP NOW" leads: the RSVP form (opened in a new tab, so the card stays open behind it)
+const LAKESIDE_RSVP_LINK =
+  'https://docs.google.com/forms/d/e/1FAIpQLSeQ7ABRQuJK7EfUMqUNgQNALAv09-07-U8dXN_LlgGhTfErPw/viewform?usp=publish-editor'
+// a glint of gold sweeping across the button's rim and letters every few seconds, once it has been
+// unveiled (as across the venue page's QR code)
+const LAKESIDE_SHINE = [
+  ['invite__shine invite__shine--glow', LAKESIDE_FILES['../assets/lakeside-rsvp-shine-glow.webp']],
+  ['invite__shine', LAKESIDE_FILES['../assets/lakeside-rsvp-shine.webp']],
+].map(([className, url]) => ({ className, mask: { WebkitMaskImage: `url(${url})`, maskImage: `url(${url})` } }))
 // The glow breathes and its rays drift slowly to and fro, about the sun
 const LAKESIDE_SUN_ORIGIN = `${((lakesideLayout.sun.x - LAKESIDE_GLOW.x) / LAKESIDE_GLOW.w) * 100}% ${
   ((lakesideLayout.sun.y - LAKESIDE_GLOW.y) / LAKESIDE_GLOW.h) * 100
@@ -514,6 +536,24 @@ const popIn = (delay) => ({
     scale: { duration: 0.8, delay, times: [0, 0.5, 0.78, 1], ease: 'easeOut' },
   },
 })
+// Unveiling the lakeside page's RSVP, each time the page arrives, in the same spirit: the lotus
+// draws out along its lines; "KINDLY REPLY" draws out from its words along the lines either side;
+// "RSVP" is written in by a soft sweep; the divider beneath draws out from its flower; the
+// invitation to reply rises, line by line; the button comes up, and the glint begins to cross it;
+// last, the closing divider draws out. When each piece of lakeside-text.json starts, top to bottom
+// (seconds after the page arrives, before all of it is quickened by QUICKER), and the button:
+const LAKESIDE_UNVEIL_AT = [0.1, 0.4, 0.85, 1.75, 2.05, 2.25, 2.45, 3.45]
+const LAKESIDE_REVEAL = lakesideTextLayout.lines.map((piece, i) => {
+  const at = LAKESIDE_UNVEIL_AT[i] ?? 2 + i * 0.2
+  if (piece.flower) return quicker(drawOut(piece.flower, at))
+  return quicker(piece.sweep ? sweepIn(at) : riseUp(at))
+})
+const LAKESIDE_BUTTON_UNVEIL = quicker({
+  from: { opacity: 0, y: 14, scale: 0.94 },
+  to: { opacity: 1, y: 0, scale: 1 },
+  transition: { duration: 0.95, delay: 2.85, ease: UNVEIL_EASE },
+})
+const LAKESIDE_SHINE_TIMING = { duration: 2.2, ease: 'easeInOut', repeat: Infinity, repeatDelay: 4.6, delay: 4.1 * QUICKER }
 const FESTIVITIES_UNVEIL = festivitiesTextLayout.lines.map((piece, i) => {
   const at = FESTIVITIES_UNVEIL_AT[i] ?? 2 + i * 0.2
   if (piece.flower) return quicker(drawOut(piece.flower, at))
@@ -695,6 +735,8 @@ export const invitationAssets = [
   ...LAKESIDE_LAYERS.map((l) => l.src),
   LAKESIDE_LIVING.src,
   lakesideLivingMapUrl,
+  ...LAKESIDE_TEXT.map((l) => l.src),
+  LAKESIDE_BUTTON.src,
   ...pageArt,
 ]
 
@@ -828,6 +870,7 @@ export default function Invitation({ onSettled, onPage }) {
   const [venueSettled, setVenueSettled] = useState(false)
   const [lakesideInView, setLakesideInView] = useState(false)
   const [lakesideSettled, setLakesideSettled] = useState(false)
+  const [lakesideShown, setLakesideShown] = useState(false)
   // the lotus page's wording rises from the water on each arrival; it goes back under (out of
   // sight) once the page is fully off screen, so it is ready to rise again
   const [familiesShown, setFamiliesShown] = useState(false)
@@ -936,6 +979,8 @@ export default function Invitation({ onSettled, onPage }) {
     setVenueSettled(v > 3.995 && v < 4.005)
     setLakesideInView(v > 4.001)
     setLakesideSettled(v > 4.995)
+    if (v > 4.55) setLakesideShown(true)
+    else if (v < 4.2) setLakesideShown(false)
     if (v > 0.55 && v < 1.45) setFamiliesShown(true)
     else if (v < 0.2 || v > 1.8) setFamiliesShown(false)
     if (v > 1.55 && v < 2.45) setFestivitiesShown(true)
@@ -1514,12 +1559,17 @@ export default function Invitation({ onSettled, onPage }) {
 
       <section
         className={turned(5, 'invite__page--lakeside')}
-        role="img"
-        aria-label="A marble terrace by a lake at sunset, a palace across the water, framed by flowering vines"
+        role="group"
+        aria-label="Kindly reply. RSVP. Please let us know if you will be joining our celebration."
       >
         <div className="invite__fill" style={{ backgroundImage: `url(${lakesideUrl})` }} aria-hidden="true" />
         <motion.div className="invite__frame" style={{ scale: lakeside.scale, opacity: lakeside.opacity }}>
           <img className="invite__art" src={lakesideBackdropUrl} alt="" draggable="false" />
+          {/* the RSVP, lettered as the card's other pages are, painted on the sky, unveiled piece
+              by piece as the page arrives */}
+          <div className="invite__layer invite__lettering" aria-hidden="true">
+            {LAKESIDE_TEXT.map((piece, i) => unveiled(lakesideShown, piece, LAKESIDE_REVEAL[i]))}
+          </div>
           {/* back to front over the sky: the lake with the palace, the terrace, the sun behind the
               leaves and the flowers, each coming at its own speed like the layers of a pop-up book */}
           <div
@@ -1573,6 +1623,37 @@ export default function Invitation({ onSettled, onPage }) {
               from={LAKESIDE_PETALS_FROM}
             />
           )}
+          {/* "RSVP NOW", over it all: coming up last as the page arrives, a glint of gold crossing
+              it every few seconds, pressing in a little when tapped */}
+          <div className="invite__layer invite__links">
+            <motion.a
+              className="invite__rsvp"
+              href={LAKESIDE_RSVP_LINK || undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={LAKESIDE_LINK_BOX}
+              aria-label="RSVP now"
+              initial={reduce ? false : LAKESIDE_BUTTON_UNVEIL.from}
+              animate={reduce || lakesideShown ? LAKESIDE_BUTTON_UNVEIL.to : LAKESIDE_BUTTON_UNVEIL.from}
+              transition={lakesideShown ? LAKESIDE_BUTTON_UNVEIL.transition : { duration: 0 }}
+            >
+              <span className="invite__rsvp-face">
+                <img src={LAKESIDE_BUTTON.src} alt="" draggable="false" style={LAKESIDE_BUTTON_ART} />
+                {!reduce &&
+                  lakesideShown &&
+                  LAKESIDE_SHINE.map(({ className, mask }) => (
+                    <motion.span
+                      key={className}
+                      className={className}
+                      style={{ ...LAKESIDE_BUTTON_ART, ...mask }}
+                      initial={VENUE_SHINE_FROM}
+                      animate={VENUE_SHINE_TO}
+                      transition={LAKESIDE_SHINE_TIMING}
+                    />
+                  ))}
+              </span>
+            </motion.a>
+          </div>
         </motion.div>
       </section>
 

@@ -891,6 +891,47 @@ body {
   outline-offset: 2px;
 }
 
+/* the lakeside page's "RSVP NOW": the button itself takes the tap (its picture, with its shadow,
+   spills a little past it), and presses in a touch while held */
+.invite__rsvp {
+  position: absolute;
+  display: block;
+  pointer-events: auto;
+  border-radius: 999px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.invite__rsvp[href] {
+  cursor: pointer;
+}
+
+.invite__rsvp-face {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transition: transform 0.18s ease, filter 0.18s ease;
+}
+
+.invite__rsvp img {
+  position: absolute;
+  display: block;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.invite__rsvp[href]:hover .invite__rsvp-face {
+  filter: brightness(1.07);
+}
+
+.invite__rsvp[href]:active .invite__rsvp-face {
+  transform: scale(0.97);
+}
+
+.invite__rsvp:focus-visible {
+  outline: 2px solid rgba(255, 226, 170, 0.9);
+  outline-offset: 3px;
+}
+
 /* the gold light that sweeps across "Wedding" on the lotus page, shaped by its letters (and
    across the QR code on the venue page, shaped by its squares) */
 .invite__shine {
