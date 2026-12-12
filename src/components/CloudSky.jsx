@@ -437,7 +437,8 @@ export default function CloudSky({ onArrive }) {
             aria-hidden="true"
           >
             <span className="hint__dot" />
-            tap any cloud
+            <span className="hint__touch">tap any cloud</span>
+            <span className="hint__mouse">click any cloud</span>
           </motion.div>
         )}
       </AnimatePresence>

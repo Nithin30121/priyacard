@@ -31,9 +31,8 @@ import flowersRightUrl from '../assets/flowers-right.webp'
 // The invitation's own lettering, lifted off the picture line by line so it can be animated
 // (made by scripts/make_textures.py; laid over the picture, it is exactly the original).
 import letteringLayout from '../assets/invitation-text.json'
-// The next page, reached by swiping up: the families and the invitation to the wedding.
-import familiesUrl from '../assets/families.webp'
-// …the same picture without its wording, which is laid over it as its own layers (made by
+// The next page, reached by swiping up: the families and the invitation to the wedding. Its
+// picture (families.webp) without its wording, which is laid over it as its own layers (made by
 // scripts/make_textures.py from the two), so the wording can be animated
 import familiesPlainUrl from '../assets/families-plain.webp'
 import familiesTextLayout from '../assets/families-text.json'
@@ -684,8 +683,8 @@ const DRIFT = {
 const DRIFT_LOOP = { duration: 30, delay: 2.6, ease: 'easeInOut', repeat: Infinity }
 
 export { invitationUrl }
-/** Each page's artwork, in order (the page backdrop on desktop follows these). */
-export const pageArt = [invitationUrl, familiesUrl, festivitiesUrl, ceremonyUrl, venueUrl, lakesideUrl]
+/** Each page's whole picture, softly extended round it to fill the screen (see PageFill). */
+const pageFills = [invitationUrl, familiesPlainUrl, festivitiesUrl, ceremonyUrl, venueUrl, lakesideUrl]
 /** Everything the card shows, so it can be decoded before the flight ends. */
 export const invitationAssets = [
   invitationBackdropUrl,
@@ -737,8 +736,24 @@ export const invitationAssets = [
   lakesideLivingMapUrl,
   ...LAKESIDE_TEXT.map((l) => l.src),
   LAKESIDE_BUTTON.src,
-  ...pageArt,
+  ...pageFills,
 ]
+
+/**
+ * A page's picture carried out to the edges of any screen: its blurred copy behind it, and, on a
+ * screen wider than the picture (a computer's), a softly blurred reflection of each of its sides
+ * right beside it, so the scene seems to go on past its edges (see .invite__mirror).
+ */
+function PageFill({ src }) {
+  const picture = { backgroundImage: `url(${src})` }
+  return (
+    <>
+      <div className="invite__fill" style={picture} aria-hidden="true" />
+      <div className="invite__mirror invite__mirror--left" style={picture} aria-hidden="true" />
+      <div className="invite__mirror invite__mirror--right" style={picture} aria-hidden="true" />
+    </>
+  )
+}
 
 /**
  * The destination: the wedding invitation artwork, shown whole, with a little more depth —
@@ -750,7 +765,7 @@ export const invitationAssets = [
  * gently moving water), the wedding festivities (built up from its layers), the wedding
  * ceremony, the venue and location, then the lakeside at sunset.
  */
-export default function Invitation({ onSettled, onPage }) {
+export default function Invitation({ onSettled }) {
   const reduce = useReducedMotion()
   // a piece of a page's wording, unveiled as the page arrives (when `shown`; simply there for
   // reduced motion)
@@ -851,7 +866,6 @@ export default function Invitation({ onSettled, onPage }) {
     return null
   }
   const scrollRef = useRef(null)
-  const pageRef = useRef(0)
   // Scrolling is held until the card has come to rest, so the arrival is never interrupted.
   const [ready, setReady] = useState(false)
   // the first page's layers have glided into place, and it is not being swiped away: only then
@@ -989,11 +1003,6 @@ export default function Invitation({ onSettled, onPage }) {
     else if (v < 2.2 || v > 3.8) setCeremonyShown(false)
     if (v > 3.55 && v < 4.45) setVenueShown(true)
     else if (v < 3.2 || v > 4.8) setVenueShown(false)
-    const page = Math.round(v)
-    if (page !== pageRef.current) {
-      pageRef.current = page
-      onPage?.(page)
-    }
   })
 
   // Depth while turning each page: the page being left stays pinned where it is and dims a
@@ -1039,7 +1048,7 @@ export default function Invitation({ onSettled, onPage }) {
             transition={DRIFT_LOOP}
           >
             {/* the artwork softly extended to fill any screen shape, so nothing is ever cropped */}
-            <div className="invite__fill" style={{ backgroundImage: `url(${invitationUrl})` }} aria-hidden="true" />
+            <PageFill src={invitationUrl} />
 
             <motion.div
               className="invite__frame"
@@ -1261,7 +1270,7 @@ export default function Invitation({ onSettled, onPage }) {
         onPointerMove={reduce ? undefined : onPondMove}
       >
         <div className="invite__depth">
-          <div className="invite__fill" style={{ backgroundImage: `url(${familiesPlainUrl})` }} aria-hidden="true" />
+          <PageFill src={familiesPlainUrl} />
           <motion.div className="invite__frame" style={{ scale: lotus.scale, opacity: lotus.opacity }}>
             <img className="invite__art" src={familiesBackdropUrl} alt="" draggable="false" />
             {/* the pond's water gently moving and glinting, beneath everything on it and the wording
@@ -1362,7 +1371,7 @@ export default function Invitation({ onSettled, onPage }) {
         aria-label="Wedding Festivities. Mehendi: 9 February 2027, 6:00 PM onwards. Haldi: 10 February 2027, 6:00 AM onwards. Pellikoduku Pellikuthuru: 10 February 2027, 11:30 AM onwards. Wedding: 11 February 2027, 9:18 AM onwards."
       >
         <div className="invite__depth">
-          <div className="invite__fill" style={{ backgroundImage: `url(${festivitiesUrl})` }} aria-hidden="true" />
+          <PageFill src={festivitiesUrl} />
           <motion.div className="invite__frame" style={{ scale: festivities.scale, opacity: festivities.opacity }}>
             <img className="invite__art" src={festivitiesBackdropUrl} alt="" draggable="false" />
             {/* the wording on the sky and the events' pictures beside it, unveiled piece by piece as
@@ -1400,7 +1409,7 @@ export default function Invitation({ onSettled, onPage }) {
         aria-label="The Wedding Ceremony. We request the honour of your gracious presence as we tie the knot. Thursday, 11 February 2027, 9:18 AM."
       >
         <div className="invite__depth">
-          <div className="invite__fill" style={{ backgroundImage: `url(${ceremonyUrl})` }} aria-hidden="true" />
+          <PageFill src={ceremonyUrl} />
           <motion.div className="invite__frame" style={{ scale: ceremony.scale, opacity: ceremony.opacity }}>
             <img className="invite__art" src={ceremonyBackdropUrl} alt="" draggable="false" />
             {/* the wording, as light on the backdrop, unveiled piece by piece as the page arrives
@@ -1468,7 +1477,7 @@ export default function Invitation({ onSettled, onPage }) {
         role="group"
         aria-label="Venue and Location. The Bliss at Aubrey, Aubrey, Texas, USA. Scan or tap the QR code for the location."
       >
-        <div className="invite__fill" style={{ backgroundImage: `url(${venueUrl})` }} aria-hidden="true" />
+        <PageFill src={venueUrl} />
         <motion.div className="invite__frame" style={{ scale: venue.scale, opacity: venue.opacity }}>
           <img className="invite__art" src={venueBackdropUrl} alt="" draggable="false" />
           {/* the wording on the sky, unveiled piece by piece as the page arrives: the QR code as
@@ -1562,7 +1571,7 @@ export default function Invitation({ onSettled, onPage }) {
         role="group"
         aria-label="Kindly reply. RSVP. Please let us know if you will be joining our celebration."
       >
-        <div className="invite__fill" style={{ backgroundImage: `url(${lakesideUrl})` }} aria-hidden="true" />
+        <PageFill src={lakesideUrl} />
         <motion.div className="invite__frame" style={{ scale: lakeside.scale, opacity: lakeside.opacity }}>
           <img className="invite__art" src={lakesideBackdropUrl} alt="" draggable="false" />
           {/* the RSVP, lettered as the card's other pages are, painted on the sky, unveiled piece

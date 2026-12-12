@@ -1,7 +1,6 @@
 :root {
   --ink: #fff7fb;
   --font: 'Cormorant Garamond', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-  --radius: 46px;
   color-scheme: light;
 }
 
@@ -38,59 +37,13 @@ body {
   overflow: hidden;
 }
 
-.stage__backdrop {
-  position: absolute;
-  inset: -8%;
-  background-size: cover;
-  background-position: center;
-  filter: blur(48px) saturate(1.15);
-  transform: scale(1.08);
-}
-
-.stage__backdrop--invite {
-  opacity: 0;
-  transition: opacity 1.8s ease;
-}
-
-.stage__backdrop--invite[data-on='true'] {
-  opacity: 1;
-}
-
-/* follows the page being read, so it changes a little quicker */
-.stage__backdrop--page {
-  transition-duration: 0.9s;
-}
-
-.stage__backdrop::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(70% 70% at 50% 50%, rgba(60, 30, 100, 0.1), rgba(40, 20, 80, 0.55));
-}
-
-/* Desktop: a phone-sized canvas floating over the blurred sky */
-.phone-shell {
+/* The card: the whole screen, on phones and computers alike. On a computer's wider screen the sky
+   simply spreads wider, and each page's picture stands at the screen's full height with the
+   scene carried on to either side (see .invite__mirror). */
+.card {
   position: relative;
-  height: min(calc(100dvh - 48px), 900px);
-  aspect-ratio: 390 / 844;
-  border-radius: var(--radius);
-  box-shadow:
-    0 50px 120px -30px rgba(36, 12, 70, 0.75),
-    0 20px 40px -20px rgba(36, 12, 70, 0.5);
-}
-
-/* Phones and touch tablets: the canvas is the whole screen */
-@media (max-width: 600px), (hover: none) and (pointer: coarse) {
-  .phone-shell {
-    width: 100vw;
-    height: 100dvh;
-    aspect-ratio: auto;
-    border-radius: 0;
-    box-shadow: none;
-  }
-  .stage__backdrop {
-    display: none;
-  }
+  width: 100vw;
+  height: 100dvh;
 }
 
 /* ---------- Canvas ---------- */
@@ -99,8 +52,6 @@ body {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: inherit;
-  clip-path: inset(0 round var(--radius));
   container-type: size;
   isolation: isolate;
   background: #c47bb0; /* matches the painting, never visible in practice */
@@ -111,12 +62,6 @@ body {
   outline: none;
 }
 
-@media (max-width: 600px), (hover: none) and (pointer: coarse) {
-  .sky-canvas {
-    clip-path: none;
-  }
-}
-
 .sky-canvas[data-zoomed='true'] {
   cursor: zoom-out;
 }
@@ -125,7 +70,7 @@ body {
   content: '';
   position: absolute;
   inset: 6px;
-  border-radius: calc(var(--radius) - 6px);
+  border-radius: 40px;
   box-shadow: inset 0 0 0 2px rgba(255, 247, 251, 0.85);
   pointer-events: none;
   z-index: 50;
@@ -345,8 +290,6 @@ body {
   overscroll-behavior: contain;
   scrollbar-width: none;
   outline: none;
-  border-radius: inherit;
-  clip-path: inset(0 round var(--radius));
   container-type: size;
   isolation: isolate;
   background: #b46aa9;
@@ -451,12 +394,6 @@ body {
   background: #2b0f3a;
 }
 
-@media (max-width: 600px), (hover: none) and (pointer: coarse) {
-  .invite {
-    clip-path: none;
-  }
-}
-
 /* the artwork, softly extended to fill screens of any shape */
 .invite__fill {
   position: absolute;
@@ -465,6 +402,78 @@ body {
   background-position: center;
   filter: blur(26px) saturate(1.08);
   transform: scale(1.06);
+}
+
+/* A screen wider than the pictures (a computer's; they are all 9:16): each page's picture stands
+   at the screen's full height in the middle, and its scene is carried on to either side. Right
+   beside each of its edges lies a softly blurred reflection of that edge, so its colours run on
+   unbroken, fading further out into its blurred copy, stretched to the screen's width so that its
+   light and dark still lie at the heights they do in the picture. The picture's own edges, and
+   everything on them, melt into the reflections. */
+.invite__mirror {
+  display: none;
+}
+
+@container (min-aspect-ratio: 9 / 16) {
+  .invite__fill {
+    background-size: 100% 100%;
+  }
+
+  .invite__mirror {
+    --art-w: calc(100cqh * (var(--ar))); /* the picture's width, at the screen's full height */
+    --band: calc((100cqw - var(--art-w)) / 2); /* the room on either side of it */
+    --over: 48px; /* reaching this far under the picture and past the screen's edge, so its blurred
+                     edges never show */
+    --w: calc(var(--band) + 2 * var(--over));
+    --whole: calc(var(--over) + var(--art-w) * 0.2); /* the reflection, whole this far out… */
+    --gone: calc(var(--over) + var(--art-w) * 0.6); /* …and faded away by here */
+    display: block;
+    position: absolute;
+    top: -6%;
+    bottom: -6%;
+    width: var(--w);
+    background-repeat: no-repeat;
+    background-size: var(--art-w) 100cqh;
+    background-position-y: center;
+    /* drawn flipped: its side nearest the picture holds the picture's own edge */
+    transform: scaleX(-1);
+    filter: blur(24px);
+    pointer-events: none;
+  }
+
+  .invite__mirror--left {
+    left: calc(-1 * var(--over));
+    background-position-x: var(--over);
+    -webkit-mask-image: linear-gradient(to right, #000 var(--whole), transparent var(--gone));
+    mask-image: linear-gradient(to right, #000 var(--whole), transparent var(--gone));
+  }
+
+  .invite__mirror--right {
+    right: calc(-1 * var(--over));
+    background-position-x: calc(var(--w) - var(--over) - var(--art-w));
+    -webkit-mask-image: linear-gradient(to left, #000 var(--whole), transparent var(--gone));
+    mask-image: linear-gradient(to left, #000 var(--whole), transparent var(--gone));
+  }
+
+  .invite__frame {
+    --art-w: calc(100cqh * (var(--ar)));
+    --band: calc((100cqw - var(--art-w)) / 2);
+    --melt: calc(var(--art-w) * 0.08); /* how far in from its edges the picture melts away */
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent var(--band),
+      #000 calc(var(--band) + var(--melt)),
+      #000 calc(100% - var(--band) - var(--melt)),
+      transparent calc(100% - var(--band))
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent var(--band),
+      #000 calc(var(--band) + var(--melt)),
+      #000 calc(100% - var(--band) - var(--melt)),
+      transparent calc(100% - var(--band))
+    );
+  }
 }
 
 .invite__frame {
