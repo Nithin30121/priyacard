@@ -1,7 +1,8 @@
 """The card's own details lettered into its pictures' wording, in place of the sample ones they
 were drawn with.
 
-    python3 scripts/make_wording.py invitation    the first page: its heading over the couple's names
+    python3 scripts/make_wording.py invitation    the first page: its heading over the couple's names,
+                                                  and the groom's name
     python3 scripts/make_wording.py families      the lotus page: the parents' names
     python3 scripts/make_wording.py festivities   the festivities page: the events, their days and times
     python3 scripts/make_wording.py ceremony      the ceremony page: its day, date and time
@@ -243,12 +244,61 @@ def saved(img, name, quality=94):
 
 # ---------------------------------------------------------------------------------------------
 # The invitation: its heading, over the couple's names, in the italic serif and the golden light it
-# was lettered in, its capitals as tall, centred where the old one was and on its line.
+# was lettered in, its capitals as tall, centred where the old one was and on its line; and the
+# groom's name, the first of its words as the picture lettered them, centred where all of it was.
 
 INVITATION_HEADING = "The Timeless Union of"
 INVITATION_WAS = "The Wedding of"
 INVITATION_LINE = 1           # its line of the lettering (from 0, the ornament above it)
 INVITATION_WIDEST = 640       # no wider than this (pixels), clear of the flowers down the pillar
+INVITATION_GROOM = "Vamshi"
+INVITATION_GROOM_WAS = "Vamshi Krishna"
+INVITATION_GROOM_LINE = 3
+
+
+def groom(lines):
+    """the groom's name as the card has it, its first words as the picture lettered them (their
+    letters and glow just as they were), the rest taken away, centred where all of it was: its
+    light, and where it goes (left, top)"""
+    was, now = INVITATION_GROOM_WAS.split(), INVITATION_GROOM.split()
+    if was[:len(now)] != now:
+        sys.exit("the groom's name can only be the first words of the picture's own, %r, to keep its "
+                 "lettering" % INVITATION_GROOM_WAS)
+    e = lines[INVITATION_GROOM_LINE]
+    light = np.asarray(first(e["file"]).convert("RGB")).astype(np.float32)
+    x0, y0 = round(e["x"] * W), round(e["y"] * H)
+    lum = light.mean(-1)
+    strokes = lum > 110
+    cols = strokes.any(0)
+    xs = np.flatnonzero(cols)
+    middle = (xs.min() + xs.max() + 1) / 2
+    if len(now) < len(was):
+        # its words, apart where no stroke crosses a column: the widest such gaps, one between each two
+        runs, start = [], None
+        for x in range(xs.min(), xs.max() + 1):
+            if not cols[x] and start is None:
+                start = x
+            elif cols[x] and start is not None:
+                runs.append((x - start, start, x))
+                start = None
+        gap = sorted(sorted(runs, reverse=True)[:len(was) - 1], key=lambda g: g[1])[len(now) - 1]
+        kept = strokes.copy()
+        kept[:, (gap[1] + gap[2]) // 2:] = False
+        # each point's light goes with the word whose strokes are nearest it: the kept words' own,
+        # fading out towards where the next word's began, with their glow carried on beyond, as
+        # the picture's letters glow (measured off the whole name)
+        nearer = ndi.distance_transform_edt(~(strokes & ~kept)) - ndi.distance_transform_edt(~kept)
+        fade = np.clip(nearer / gap[0], 0, 1)
+        fade = (fade * fade * (3 - 2 * fade))[..., None]
+        C = np.clip((lum - 50) / 150, 0, 1) * (nearer > 0)
+        gold = Light(light)
+        glow = sum(ndi.gaussian_filter(C, s)[..., None] * gold.glow[i] for i, s in enumerate(Light.SIGMAS))
+        light = light * fade + glow * (1 - fade)
+        xs = np.flatnonzero(kept.any(0))
+    shift = int(round(middle - (xs.min() + xs.max() + 1) / 2))
+    ys, xs = np.nonzero(light.max(-1) > 1)
+    t, b, l, r = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
+    return light[t:b, l:r], (x0 + l + shift, y0 + t)
 
 
 def invitation():
@@ -282,24 +332,31 @@ def invitation():
     x, y = x + xs.min(), y + ys.min()
     h, w = ink.shape[:2]
     saved(ink, e["file"])
+    name, (gx, gy) = groom(lines)
+    gh, gw = name.shape[:2]
+    saved(name, lines[INVITATION_GROOM_LINE]["file"])
     layout = json.load(open(os.path.join(ASSETS, "invitation-text.json")))
-    layout["lines"][INVITATION_LINE] = {**layout["lines"][INVITATION_LINE],
-                                        "x": round(x / W, 5), "y": round(y / H, 5), "w": round(w / W, 5), "h": round(h / H, 5)}
+    for k, (px, py, pw, ph) in ((INVITATION_LINE, (x, y, w, h)), (INVITATION_GROOM_LINE, (gx, gy, gw, gh))):
+        layout["lines"][k] = {**layout["lines"][k], "x": round(px / W, 5), "y": round(py / H, 5),
+                              "w": round(pw / W, 5), "h": round(ph / H, 5)}
     json.dump(layout, open(os.path.join(ASSETS, "invitation-text.json"), "w"), indent=1)
     print(INVITATION_HEADING, "size", round(size, 1), "letters", round(wide, 3), "as wide; at", x, y, w, h,
           "(the old line", left, "to", right, ")")
+    print(INVITATION_GROOM, "at", gx, gy, gw, gh, "(%s was at %d, %d, %d, %d)" % (
+        INVITATION_GROOM_WAS, *[round(lines[INVITATION_GROOM_LINE][k] * (W if k in "xw" else H)) for k in "xywh"]))
 
     # and the picture with its wording (the page's blurred surround, and the art the opening
-    # shows): where the old heading was (and its soft shadow), the hazy sky round it carried in
-    # smoothly, with the rest of the wording there added back and the new heading over it
+    # shows): where the old heading and name were (and their soft shadow), the hazy sky round them
+    # carried in smoothly, with the rest of the wording there added back and the new ones over it
     picture = np.asarray(first("invitation.webp").convert("RGB")).astype(np.float32)
     was, others, now = np.zeros_like(picture), np.zeros_like(picture), np.zeros_like(picture)
     for k, f in enumerate(lines):
         img = np.asarray(first(f["file"]).convert("RGB")).astype(np.float32)
         ox, oy = round(f["x"] * W), round(f["y"] * H)
-        part = was if k == INVITATION_LINE else others
+        part = was if k in (INVITATION_LINE, INVITATION_GROOM_LINE) else others
         part[oy:oy + img.shape[0], ox:ox + img.shape[1]] = screen(part[oy:oy + img.shape[0], ox:ox + img.shape[1]], img)
     now[y:y + h, x:x + w] = ink
+    now[gy:gy + gh, gx:gx + gw] = screen(now[gy:gy + gh, gx:gx + gw], name)
     # (the old heading's soft shadow round its letters too)
     gone = ndi.binary_dilation((was.max(-1) > 2) | (now.max(-1) > 2), iterations=14)
     sky = np.clip(255 - (255 - picture) * 255 / np.maximum(255 - others, 1), 0, 255)   # (its other wording taken off)

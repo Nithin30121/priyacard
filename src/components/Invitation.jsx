@@ -1030,7 +1030,7 @@ export default function Invitation({ onSettled, onPage }) {
       aria-label="Wedding invitation"
       tabIndex={0}
     >
-      <section className={turned(0)} role="img" aria-label="The Timeless Union of Priyanka and Vamshi Krishna">
+      <section className={turned(0)} role="img" aria-label="The Timeless Union of Priyanka and Vamshi">
         <div className="invite__depth">
           {/* the slow camera drift over the whole scene; none for reduced motion */}
           <motion.div
