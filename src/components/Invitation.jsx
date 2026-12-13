@@ -682,11 +682,10 @@ const DRIFT = {
 }
 const DRIFT_LOOP = { duration: 30, delay: 2.6, ease: 'easeInOut', repeat: Infinity }
 
-export { invitationUrl }
 /** Each page's whole picture, softly extended round it to fill the screen (see PageFill). */
 const pageFills = [invitationUrl, familiesPlainUrl, festivitiesUrl, ceremonyUrl, venueUrl, lakesideUrl]
-/** Everything the card shows, so it can be decoded before the flight ends. */
-export const invitationAssets = [
+/** Everything the card shows, page by page. */
+const cardPictures = [
   invitationBackdropUrl,
   ...INVITATION_LAYERS.map((layer) => layer.src),
   invitationPlainUrl,
@@ -738,6 +737,9 @@ export const invitationAssets = [
   LAKESIDE_BUTTON.src,
   ...pageFills,
 ]
+/** All of it, each picture once (the lotus page's plain picture is one of its layers and also
+ * its fill), so it can be decoded before the flight ends. */
+export const invitationAssets = [...new Set(cardPictures)]
 
 /**
  * A page's picture carried out to the edges of any screen: its blurred copy behind it, and, on a
@@ -1295,7 +1297,7 @@ export default function Invitation({ onSettled }) {
             >
               <PopLayer layer={{ name: 'petals' }} pop={FAMILIES_POP.petals} at={at} page={1} reduce={reduce}>
                 {FAMILIES_PETALS.map((petal) => (
-                  <div key={petal.file} className="invite__drift" style={{ ...petal.box, ...petal.drift }}>
+                  <div key={petal.file} className="invite__afloat" style={{ ...petal.box, ...petal.drift }}>
                     <img src={petal.src} alt="" draggable="false" />
                   </div>
                 ))}
@@ -1317,7 +1319,7 @@ export default function Invitation({ onSettled }) {
               </PopLayer>
               <PopLayer layer={FAMILIES_LAYERS.stones} pop={FAMILIES_POP.stones} at={at} page={1} reduce={reduce} />
               <PopLayer layer={FAMILIES_LAYERS.feather} pop={FAMILIES_POP.feather} at={at} page={1} reduce={reduce}>
-                <div className="invite__drift" style={{ ...FAMILIES_LAYERS.feather.box, ...FAMILIES_FEATHER_DRIFT }}>
+                <div className="invite__afloat" style={{ ...FAMILIES_LAYERS.feather.box, ...FAMILIES_FEATHER_DRIFT }}>
                   <img src={FAMILIES_LAYERS.feather.src} alt="" draggable="false" />
                 </div>
               </PopLayer>

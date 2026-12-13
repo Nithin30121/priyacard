@@ -728,22 +728,23 @@ body {
 
 /* something resting on the lotus page's water (a petal, the peacock feather): it drifts a little
    this way and that, rising and settling as it goes (by --lift), and turns a little about its
-   middle, each in its own time, while its page can be seen */
-.invite__drift {
+   middle, each in its own time, while its page can be seen (its own name: .invite__drift is the
+   first page's camera, whose turning point is not its middle) */
+.invite__afloat {
   position: absolute;
 }
 
-.invite__scene .invite__drift img {
+.invite__scene .invite__afloat img {
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
-.invite__scene--live .invite__drift {
+.invite__scene--live .invite__afloat {
   animation: invite-drift var(--drift-time) ease-in-out var(--drift-delay) infinite alternate;
 }
 
-.invite__scene--live .invite__drift img {
+.invite__scene--live .invite__afloat img {
   animation: invite-turn var(--turn-time) ease-in-out var(--turn-delay) infinite alternate;
 }
 
