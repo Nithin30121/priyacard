@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import {
   AnimatePresence,
   animate,
@@ -681,6 +681,9 @@ const DRIFT = {
   y: ['0%', '-0.8%', '-1.3%', '-0.4%', '0%'],
 }
 const DRIFT_LOOP = { duration: 30, delay: 2.6, ease: 'easeInOut', repeat: Infinity }
+// (and at rest while the page is covered, starting again from here when it is uncovered)
+const DRIFT_AT_REST = { scale: 1, x: '0%', y: '0%' }
+const AT_ONCE = { duration: 0 }
 
 /** Each page's whole picture, softly extended round it to fill the screen (see PageFill). */
 const pageFills = [invitationUrl, familiesPlainUrl, festivitiesUrl, ceremonyUrl, venueUrl, lakesideUrl]
@@ -756,6 +759,22 @@ function PageFill({ src }) {
     </>
   )
 }
+
+/**
+ * Its children, drawn again only when one of `unless` (everything in them that can change) has
+ * changed. Each page of the card is wrapped in one, so it is drawn again only when something on it
+ * changes, not every time any page comes or goes: drawing the whole card again, several times in
+ * each swipe, made a page turn catch for a moment on a phone. Nothing is drawn until `when`.
+ */
+const Unchanged = memo(
+  function Unchanged({ when = true, children }) {
+    return when ? children : null
+  },
+  (before, now) =>
+    before.when === now.when &&
+    before.unless.length === now.unless.length &&
+    before.unless.every((value, i) => Object.is(value, now.unless[i])),
+)
 
 /**
  * The destination: the wedding invitation artwork, shown whole, with a little more depth —
@@ -850,6 +869,7 @@ export default function Invitation({ onSettled }) {
             src={VENUE_FALLS.src}
             mapSrc={venueFallsMapUrl}
             fragment={WATERFALL}
+            warm={furthest >= 3}
             active={venueInView}
           />
         </>
@@ -887,6 +907,14 @@ export default function Invitation({ onSettled }) {
   const [lakesideInView, setLakesideInView] = useState(false)
   const [lakesideSettled, setLakesideSettled] = useState(false)
   const [lakesideShown, setLakesideShown] = useState(false)
+  // the furthest page come to rest on: the moving pictures of the page after it are set up while
+  // it is looked at, so they are ready by the time that page is reached
+  const [furthest, setFurthest] = useState(0)
+  // How many of the pages are put together. Only the first two at first: the rest, a page at a
+  // time once the card has arrived, whenever the browser has a moment, so putting them together
+  // never holds up the arrival (they are two swipes away). Swiping on sooner puts them together
+  // as they are needed.
+  const [built, setBuilt] = useState(2)
   // the lotus page's wording rises from the water on each arrival; it goes back under (out of
   // sight) once the page is fully off screen, so it is ready to rise again
   const [familiesShown, setFamiliesShown] = useState(false)
@@ -918,17 +946,32 @@ export default function Invitation({ onSettled }) {
     if (hover ? gap > 200 && far > 36 : gap > 110 && far > 26) touchPond(e, hover ? 0.35 : 0.7)
   }
   // a petal settling on the pond rings the water too
-  const landPetal = (u, v, strength) => pondRef.current?.rippleAt(u, v, strength)
+  const landPetal = useCallback((u, v, strength) => pondRef.current?.rippleAt(u, v, strength), [])
 
-  // the breeze, while a page with flowers in it can be seen (the invitation, the festivities, the
-  // venue, the lakeside)
-  const breezy = inviteInView || festivitiesInView || venueInView || lakesideInView
+  // the breeze, while flowers it moves are drawn (the invitation's, the venue's and the
+  // lakeside's, each once its page has settled): only then, as its gusts keep the page busy
+  // every frame
+  const breezy = breezeOn || venueSettled || lakesideSettled
   const wind = useMotionValue(GUSTS[0])
   useEffect(() => {
     if (reduce || !breezy) return
     const gusts = animate(wind, GUSTS, GUST_CYCLE)
     return () => gusts.stop()
   }, [reduce, breezy, wind])
+
+  // the next page put together, once the card has arrived (straight away for reduced motion, where
+  // nothing arrives) and the browser has a moment, a little at a time between the frames of
+  // whatever is moving
+  useEffect(() => {
+    if (!(inviteArrived || reduce) || built >= 6) return
+    const next = () => startTransition(() => setBuilt((was) => Math.min(6, was + 1)))
+    if (window.requestIdleCallback) {
+      const id = requestIdleCallback(next, { timeout: 400 })
+      return () => cancelIdleCallback(id)
+    }
+    const timer = setTimeout(next, 100)
+    return () => clearTimeout(timer)
+  }, [inviteArrived, reduce, built])
 
   // Tilt depth on the invitation: tilting the phone (or moving the mouse on a computer) shifts
   // the titles, the falling petals and the nearest flowers one way and the open sky behind the
@@ -995,6 +1038,9 @@ export default function Invitation({ onSettled }) {
     setVenueSettled(v > 3.995 && v < 4.005)
     setLakesideInView(v > 4.001)
     setLakesideSettled(v > 4.995)
+    const page = Math.round(v)
+    if (Math.abs(v - page) < 0.005) setFurthest((was) => Math.max(was, page))
+    if (v > 0.001) setBuilt((was) => Math.max(was, Math.min(6, Math.floor(v) + 3)))
     if (v > 4.55) setLakesideShown(true)
     else if (v < 4.2) setLakesideShown(false)
     if (v > 0.55 && v < 1.45) setFamiliesShown(true)
@@ -1042,185 +1088,188 @@ export default function Invitation({ onSettled }) {
       tabIndex={0}
     >
       <section className={turned(0)} role="img" aria-label="The Timeless Union of Priyanka and Vamshi">
-        <div className="invite__depth">
-          {/* the slow camera drift over the whole scene; none for reduced motion */}
-          <motion.div
-            className="invite__drift"
-            animate={reduce ? undefined : DRIFT}
-            transition={DRIFT_LOOP}
-          >
-            {/* the artwork softly extended to fill any screen shape, so nothing is ever cropped */}
-            <PageFill src={invitationUrl} />
-
+        <Unchanged unless={[reduce, breezeOn, inviteInView]}>
+          <div className="invite__depth">
+            {/* the slow camera drift over the whole scene, while the page can be seen (it keeps the
+                page busy every frame); none for reduced motion */}
             <motion.div
-              className="invite__frame"
-              initial={{ scale: reduce ? 1.02 : INVITE_ARRIVE_FROM }}
-              animate={{ scale: 1 }}
-              transition={reduce ? SOFT_SETTLE : INVITE_ARRIVE}
+              className="invite__drift"
+              animate={reduce ? undefined : inviteInView ? DRIFT : DRIFT_AT_REST}
+              transition={inviteInView ? DRIFT_LOOP : AT_ONCE}
             >
-              {/* the picture in layers: the sky, sliding a little as the phone tilts ... */}
-              <motion.img
-                className="invite__art"
-                src={invitationBackdropUrl}
-                alt=""
-                draggable="false"
-                style={{ x: skyX, y: skyY }}
-              />
-              {/* ... but right round the palace and the couple, keeping still with them */}
-              <img
-                className="invite__art invite__art--near"
-                src={invitationBackdropUrl}
-                alt=""
-                draggable="false"
-                aria-hidden="true"
-                style={{ '--near': `url(${invitationSkyNearUrl})` }}
-              />
-              {/* ... coming into focus as we arrive (a softened copy of it, dissolving away) ... */}
-              <motion.img
-                className="invite__art invite__art--soft"
-                src={invitationBackdropUrl}
-                alt=""
-                draggable="false"
-                aria-hidden="true"
-                style={{ x: skyX, y: skyY }}
-                initial={{ opacity: reduce ? 0.6 : 1 }}
-                animate={{ opacity: 0 }}
-                transition={{ duration: reduce ? 0.6 : 0.8, delay: reduce ? 0 : 0.08, ease: [0.4, 0, 0.3, 1] }}
-              />
-              {/* ... darkened behind the wording by its smoky haze, which gathers in as the
-                  lettering pulls in and moves with it as the phone tilts ("multiply": it only
-                  darkens the sky) ... */}
+              {/* the artwork softly extended to fill any screen shape, so nothing is ever cropped */}
+              <PageFill src={invitationUrl} />
+
               <motion.div
-                className="invite__layer invite__haze"
-                aria-hidden="true"
-                style={{ x: titlesX, y: titlesY, transformOrigin: HAZE_ORIGIN }}
-                initial={reduce ? { opacity: 0 } : { opacity: 0, scale: HAZE_FROM }}
-                animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1 }}
-                transition={reduce ? LETTERING_SOFT : HAZE_IN}
+                className="invite__frame"
+                initial={{ scale: reduce ? 1.02 : INVITE_ARRIVE_FROM }}
+                animate={{ scale: 1 }}
+                transition={reduce ? SOFT_SETTLE : INVITE_ARRIVE}
               >
-                <img src={invitationHazeUrl} alt="" draggable="false" style={HAZE.box} />
-              </motion.div>
-              {/* ... then the bushes, the pillar, Radha, the balcony and Krishna, back to front, each
-                  gliding gently into its place on the picture */}
-              <div className="invite__layer invite__scene" aria-hidden="true">
-                {INVITATION_LAYERS.map((layer) => (
-                  <ArrivingLayer
-                    key={layer.name}
-                    layer={layer}
-                    pop={INVITATION_POP[layer.name]}
-                    at={at}
-                    reduce={reduce}
-                    onArrived={layer.name === 'krishna' ? () => setInviteArrived(true) : undefined}
-                  />
-                ))}
-                {/* its flowers swaying in the breeze: the vines down the pillar, the blossoms along
-                    the balcony, the bush in the corner; and Radha's dupatta lifting and rippling. Drawn over the picture as it rests, so only
-                    once the layers have settled, and gone the moment the page moves; still for
-                    reduced motion */}
-                {!reduce && (
-                  <div className={`invite__scene-plane invite__breeze${breezeOn ? ' invite__breeze--on' : ''}`}>
-                    <LivingPicture
-                      className="invite__living invite__falls"
-                      style={{ left: 0, top: 0, width: '100%', height: '100%' }}
-                      src={invitationPlainUrl}
-                      mapSrc={invitationMotionUrl}
-                      fragment={INVITATION_BREEZE}
-                      active={inviteInView && breezeOn}
-                      wind={wind}
-                    />
-                  </div>
-                )}
-                {/* the lotus between their hands glowing softly, swelling and fading like a slow
-                    breath, tiny specks of golden light rising from it: once the page has settled,
-                    and gone the moment it moves (as the breeze); none for reduced motion */}
-                {!reduce && (
-                  <div className={`invite__scene-plane invite__lotus invite__breeze${breezeOn ? ' invite__breeze--on' : ''}`}>
-                    <img className="invite__lotus-glow" src={invitationLotusGlowUrl} alt="" draggable="false" style={LOTUS_GLOW} />
-                    <RisingSparkles
-                      className="invite__lotus-sparkles"
-                      active={inviteInView && breezeOn}
-                      config={LOTUS_SPARKLES}
-                    />
-                  </div>
-                )}
-                {/* a glint sliding down the gilded pillar and the balcony now and then, once the page
-                    has settled (gone the moment it moves); none for reduced motion */}
-                {!reduce && (
-                  <div className={`invite__scene-plane invite__breeze${breezeOn ? ' invite__breeze--on' : ''}`}>
-                    {breezeOn &&
-                      PILLAR_SHINE.map(({ className, mask }) => (
-                        <motion.div
-                          key={className}
-                          className={className}
-                          style={{ ...PILLAR_SHINE_BOX, ...mask }}
-                          initial={{ backgroundPosition: '0% 100%' }}
-                          animate={{ backgroundPosition: '0% 0%' }}
-                          transition={PILLAR_SHINE_TIMING}
-                        />
-                      ))}
-                  </div>
-                )}
-              </div>
-              {/* faint golden light falling from the upper right, through the flowers to the couple */}
-              <div className="invite__layer invite__rays" aria-hidden="true" />
-              {/* the lettering, its light glowing out of the sky: each line pulls in from large */}
-              <motion.div
-                className="invite__layer invite__lettering invite__lettering--light"
-                style={{ x: titlesX, y: titlesY }}
-                aria-hidden="true"
-              >
-                {LETTERING.map((line, i) => (
-                  <motion.img
-                    key={line.file}
-                    src={line.src}
-                    alt=""
-                    draggable="false"
-                    style={line.box}
-                    initial={reduce ? { opacity: 0 } : { opacity: 0, scale: PULL_FROM }}
-                    animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1 }}
-                    transition={
-                      reduce
-                        ? LETTERING_SOFT
-                        : {
-                            scale: { ...PULL_SPRING, delay: PULL_DELAY + i * PULL_STAGGER },
-                            opacity: { ...PULL_FADE, delay: PULL_DELAY + i * PULL_STAGGER },
-                          }
-                    }
-                  />
-                ))}
-              </motion.div>
-              {/* then a soft glow passes over each name (light added over the picture) */}
-              {!reduce && (
+                {/* the picture in layers: the sky, sliding a little as the phone tilts ... */}
+                <motion.img
+                  className="invite__art"
+                  src={invitationBackdropUrl}
+                  alt=""
+                  draggable="false"
+                  style={{ x: skyX, y: skyY }}
+                />
+                {/* ... but right round the palace and the couple, keeping still with them */}
+                <img
+                  className="invite__art invite__art--near"
+                  src={invitationBackdropUrl}
+                  alt=""
+                  draggable="false"
+                  aria-hidden="true"
+                  style={{ '--near': `url(${invitationSkyNearUrl})` }}
+                />
+                {/* ... coming into focus as we arrive (a softened copy of it, dissolving away) ... */}
+                <motion.img
+                  className="invite__art invite__art--soft"
+                  src={invitationBackdropUrl}
+                  alt=""
+                  draggable="false"
+                  aria-hidden="true"
+                  style={{ x: skyX, y: skyY }}
+                  initial={{ opacity: reduce ? 0.6 : 1 }}
+                  animate={{ opacity: 0 }}
+                  transition={{ duration: reduce ? 0.6 : 0.8, delay: reduce ? 0 : 0.08, ease: [0.4, 0, 0.3, 1] }}
+                />
+                {/* ... darkened behind the wording by its smoky haze, which gathers in as the
+                    lettering pulls in and moves with it as the phone tilts ("multiply": it only
+                    darkens the sky) ... */}
                 <motion.div
-                  className="invite__layer invite__lettering invite__glow"
+                  className="invite__layer invite__haze"
+                  aria-hidden="true"
+                  style={{ x: titlesX, y: titlesY, transformOrigin: HAZE_ORIGIN }}
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, scale: HAZE_FROM }}
+                  animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1 }}
+                  transition={reduce ? LETTERING_SOFT : HAZE_IN}
+                >
+                  <img src={invitationHazeUrl} alt="" draggable="false" style={HAZE.box} />
+                </motion.div>
+                {/* ... then the bushes, the pillar, Radha, the balcony and Krishna, back to front, each
+                    gliding gently into its place on the picture */}
+                <div className="invite__layer invite__scene" aria-hidden="true">
+                  {INVITATION_LAYERS.map((layer) => (
+                    <ArrivingLayer
+                      key={layer.name}
+                      layer={layer}
+                      pop={INVITATION_POP[layer.name]}
+                      at={at}
+                      reduce={reduce}
+                      onArrived={layer.name === 'krishna' ? () => setInviteArrived(true) : undefined}
+                    />
+                  ))}
+                  {/* its flowers swaying in the breeze: the vines down the pillar, the blossoms along
+                      the balcony, the bush in the corner; and Radha's dupatta lifting and rippling. Drawn over the picture as it rests, so only
+                      once the layers have settled, and gone the moment the page moves; still for
+                      reduced motion */}
+                  {!reduce && (
+                    <div className={`invite__scene-plane invite__breeze${breezeOn ? ' invite__breeze--on' : ''}`}>
+                      <LivingPicture
+                        className="invite__living invite__falls"
+                        style={{ left: 0, top: 0, width: '100%', height: '100%' }}
+                        src={invitationPlainUrl}
+                        mapSrc={invitationMotionUrl}
+                        fragment={INVITATION_BREEZE}
+                        active={inviteInView && breezeOn}
+                        wind={wind}
+                      />
+                    </div>
+                  )}
+                  {/* the lotus between their hands glowing softly, swelling and fading like a slow
+                      breath, tiny specks of golden light rising from it: once the page has settled,
+                      and gone the moment it moves (as the breeze); none for reduced motion */}
+                  {!reduce && (
+                    <div className={`invite__scene-plane invite__lotus invite__breeze${breezeOn ? ' invite__breeze--on' : ''}`}>
+                      <img className="invite__lotus-glow" src={invitationLotusGlowUrl} alt="" draggable="false" style={LOTUS_GLOW} />
+                      <RisingSparkles
+                        className="invite__lotus-sparkles"
+                        active={inviteInView && breezeOn}
+                        config={LOTUS_SPARKLES}
+                      />
+                    </div>
+                  )}
+                  {/* a glint sliding down the gilded pillar and the balcony now and then, once the page
+                      has settled (gone the moment it moves); none for reduced motion */}
+                  {!reduce && (
+                    <div className={`invite__scene-plane invite__breeze${breezeOn ? ' invite__breeze--on' : ''}`}>
+                      {breezeOn &&
+                        PILLAR_SHINE.map(({ className, mask }) => (
+                          <motion.div
+                            key={className}
+                            className={className}
+                            style={{ ...PILLAR_SHINE_BOX, ...mask }}
+                            initial={{ backgroundPosition: '0% 100%' }}
+                            animate={{ backgroundPosition: '0% 0%' }}
+                            transition={PILLAR_SHINE_TIMING}
+                          />
+                        ))}
+                    </div>
+                  )}
+                </div>
+                {/* faint golden light falling from the upper right, through the flowers to the couple */}
+                <div className="invite__layer invite__rays" aria-hidden="true" />
+                {/* the lettering, its light glowing out of the sky: each line pulls in from large */}
+                <motion.div
+                  className="invite__layer invite__lettering invite__lettering--light"
                   style={{ x: titlesX, y: titlesY }}
                   aria-hidden="true"
                 >
-                  {LETTERING.filter((line) => line.name).map((line, i) => (
+                  {LETTERING.map((line, i) => (
                     <motion.img
                       key={line.file}
                       src={line.src}
                       alt=""
                       draggable="false"
                       style={line.box}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: [0, 0.95, 0] }}
-                      transition={{ ...GLOW, delay: GLOW_START + i * GLOW_STAGGER }}
+                      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: PULL_FROM }}
+                      animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1 }}
+                      transition={
+                        reduce
+                          ? LETTERING_SOFT
+                          : {
+                              scale: { ...PULL_SPRING, delay: PULL_DELAY + i * PULL_STAGGER },
+                              opacity: { ...PULL_FADE, delay: PULL_DELAY + i * PULL_STAGGER },
+                            }
+                      }
                     />
                   ))}
                 </motion.div>
-              )}
+                {/* then a soft glow passes over each name (light added over the picture) */}
+                {!reduce && (
+                  <motion.div
+                    className="invite__layer invite__lettering invite__glow"
+                    style={{ x: titlesX, y: titlesY }}
+                    aria-hidden="true"
+                  >
+                    {LETTERING.filter((line) => line.name).map((line, i) => (
+                      <motion.img
+                        key={line.file}
+                        src={line.src}
+                        alt=""
+                        draggable="false"
+                        style={line.box}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: [0, 0.95, 0] }}
+                        transition={{ ...GLOW, delay: GLOW_START + i * GLOW_STAGGER }}
+                      />
+                    ))}
+                  </motion.div>
+                )}
+              </motion.div>
             </motion.div>
-          </motion.div>
-        </div>
-        <motion.div className="invite__shade" style={{ opacity: invite.shade }} aria-hidden="true" />
+          </div>
+          <motion.div className="invite__shade" style={{ opacity: invite.shade }} aria-hidden="true" />
 
-        {/* petals drifting down through the scene, behind the flowers nearest to us */}
-        {!reduce && (
-          <motion.div className="invite__petals" style={{ x: petalsX, y: petalsY }}>
-            <PetalFall className="invite__petals" active={inviteInView} />
-          </motion.div>
-        )}
+          {/* petals drifting down through the scene, behind the flowers nearest to us */}
+          {!reduce && (
+            <motion.div className="invite__petals" style={{ x: petalsX, y: petalsY }}>
+              <PetalFall className="invite__petals" active={inviteInView} />
+            </motion.div>
+          )}
+        </Unchanged>
 
         {/* a quiet cue that there is more below, gone once the page has been turned */}
         <AnimatePresence>
@@ -1252,17 +1301,19 @@ export default function Invitation({ onSettled }) {
       {/* out-of-focus flowers right in front of us; being nearer, they glide a little further
           than the card as we arrive. Not pinned with the first page: they keep pace with the
           finger, riding up just above the next page as it covers the first. */}
-      <motion.div
-        className="invite__foreground"
-        style={{ x: nearX, y: nearY }}
-        initial={{ scale: reduce ? 1.03 : 1.25 }}
-        animate={{ scale: 1 }}
-        transition={reduce ? SOFT_SETTLE : SETTLE}
-        aria-hidden="true"
-      >
-        <img className="invite__near invite__near--left" src={flowersLeftUrl} alt="" draggable="false" />
-        <img className="invite__near invite__near--right" src={flowersRightUrl} alt="" draggable="false" />
-      </motion.div>
+      <Unchanged unless={[reduce]}>
+        <motion.div
+          className="invite__foreground"
+          style={{ x: nearX, y: nearY }}
+          initial={{ scale: reduce ? 1.03 : 1.25 }}
+          animate={{ scale: 1 }}
+          transition={reduce ? SOFT_SETTLE : SETTLE}
+          aria-hidden="true"
+        >
+          <img className="invite__near invite__near--left" src={flowersLeftUrl} alt="" draggable="false" />
+          <img className="invite__near invite__near--right" src={flowersRightUrl} alt="" draggable="false" />
+        </motion.div>
+      </Unchanged>
 
       <section
         className={turned(1, 'invite__page--families')}
@@ -1271,100 +1322,103 @@ export default function Invitation({ onSettled }) {
         onPointerDown={reduce ? undefined : onPondDown}
         onPointerMove={reduce ? undefined : onPondMove}
       >
-        <div className="invite__depth">
-          <PageFill src={familiesPlainUrl} />
-          <motion.div className="invite__frame" style={{ scale: lotus.scale, opacity: lotus.opacity }}>
-            <img className="invite__art" src={familiesBackdropUrl} alt="" draggable="false" />
-            {/* the pond's water gently moving and glinting, beneath everything on it and the wording
-                too; still for reduced motion */}
-            {!reduce && (
-              <LivingPicture
-                className="invite__art invite__living"
-                src={familiesBackdropUrl}
-                mapSrc={familiesPondUrl}
-                fragment={POND}
-                active={lotusInView}
-                controlRef={pondRef}
-              />
-            )}
-            {/* on the pond, back to front: the petals floating on it, drifting; the lily pads
-                floating, each lotus flower rocking on its pad; the stones; the peacock feather
-                rocking on the water; each coming and going at its own speed like the layers of a
-                pop-up book (all resting in place for reduced motion) */}
-            <div
-              className={`invite__layer invite__scene${lotusInView && !reduce ? ' invite__scene--live' : ''}`}
-              aria-hidden="true"
-            >
-              <PopLayer layer={{ name: 'petals' }} pop={FAMILIES_POP.petals} at={at} page={1} reduce={reduce}>
-                {FAMILIES_PETALS.map((petal) => (
-                  <div key={petal.file} className="invite__afloat" style={{ ...petal.box, ...petal.drift }}>
-                    <img src={petal.src} alt="" draggable="false" />
-                  </div>
-                ))}
-              </PopLayer>
-              <PopLayer layer={{ name: 'lotus' }} pop={FAMILIES_POP.lotus} at={at} page={1} reduce={reduce}>
-                <img src={FAMILIES_CLOVER.src} alt="" draggable="false" style={FAMILIES_CLOVER.box} />
-                {FAMILIES_PADS.map((pad) => (
-                  <div key={pad.file} className="invite__pad" style={{ ...pad.box, ...pad.float }}>
-                    <div>
-                      <img src={pad.src} alt="" draggable="false" />
-                      {pad.flower && (
-                        <div className="invite__rock" style={{ ...pad.flower.box, ...pad.flower.rock }}>
-                          <img src={pad.flower.src} alt="" draggable="false" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </PopLayer>
-              <PopLayer layer={FAMILIES_LAYERS.stones} pop={FAMILIES_POP.stones} at={at} page={1} reduce={reduce} />
-              <PopLayer layer={FAMILIES_LAYERS.feather} pop={FAMILIES_POP.feather} at={at} page={1} reduce={reduce}>
-                <div className="invite__afloat" style={{ ...FAMILIES_LAYERS.feather.box, ...FAMILIES_FEATHER_DRIFT }}>
-                  <img src={FAMILIES_LAYERS.feather.src} alt="" draggable="false" />
-                </div>
-              </PopLayer>
-            </div>
-            {/* the wording, as light on the water: each line rises from the water as the page
-                arrives (simply there for reduced motion) */}
-            <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
-              {FAMILIES_TEXT.map((line, i) =>
-                reduce ? (
-                  <img key={line.file} src={line.src} alt="" draggable="false" style={line.box} />
-                ) : (
-                  <motion.img
-                    key={line.file}
-                    src={line.src}
-                    alt=""
-                    draggable="false"
-                    style={{ ...line.box, transformOrigin: '50% 100%' }}
-                    initial={RISE_FROM}
-                    animate={familiesShown ? RISE_TO : RISE_FROM}
-                    transition={familiesShown ? { ...RISE, delay: RISE_DELAY + i * RISE_STAGGER } : { duration: 0 }}
-                  />
-                ),
+        <Unchanged unless={[reduce, lotusInView, familiesShown, inviteArrived]}>
+          <div className="invite__depth">
+            <PageFill src={familiesPlainUrl} />
+            <motion.div className="invite__frame" style={{ scale: lotus.scale, opacity: lotus.opacity }}>
+              <img className="invite__art" src={familiesBackdropUrl} alt="" draggable="false" />
+              {/* the pond's water gently moving and glinting, beneath everything on it and the wording
+                  too; still for reduced motion */}
+              {!reduce && (
+                <LivingPicture
+                  className="invite__art invite__living"
+                  src={familiesBackdropUrl}
+                  mapSrc={familiesPondUrl}
+                  fragment={POND}
+                  warm={inviteArrived}
+                  active={lotusInView}
+                  controlRef={pondRef}
+                />
               )}
-              {/* a gold shimmer sweeping across "Circle of Promises" once the wording has risen */}
-              {!reduce &&
-                familiesShown &&
-                [
-                  ['invite__shine invite__shine--glow', SHINE_GLOW_MASK],
-                  ['invite__shine', SHINE_MASK],
-                ].map(([className, mask]) => (
-                  <motion.div
-                    key={className}
-                    className={className}
-                    style={{ ...SHINE_BOX, ...mask }}
-                    initial={SHINE_FROM}
-                    animate={SHINE_TO}
-                    transition={SHINE}
-                  />
-                ))}
-            </div>
-            {/* petals coming down onto the pond, each with a ring where it lands */}
-            {!reduce && <PondPetals className="invite__petals" active={lotusInView} onLand={landPetal} />}
-          </motion.div>
-        </div>
-        <motion.div className="invite__shade" style={{ opacity: lotus.shade }} aria-hidden="true" />
+              {/* on the pond, back to front: the petals floating on it, drifting; the lily pads
+                  floating, each lotus flower rocking on its pad; the stones; the peacock feather
+                  rocking on the water; each coming and going at its own speed like the layers of a
+                  pop-up book (all resting in place for reduced motion) */}
+              <div
+                className={`invite__layer invite__scene${lotusInView && !reduce ? ' invite__scene--live' : ''}`}
+                aria-hidden="true"
+              >
+                <PopLayer layer={{ name: 'petals' }} pop={FAMILIES_POP.petals} at={at} page={1} reduce={reduce}>
+                  {FAMILIES_PETALS.map((petal) => (
+                    <div key={petal.file} className="invite__afloat" style={{ ...petal.box, ...petal.drift }}>
+                      <img src={petal.src} alt="" draggable="false" />
+                    </div>
+                  ))}
+                </PopLayer>
+                <PopLayer layer={{ name: 'lotus' }} pop={FAMILIES_POP.lotus} at={at} page={1} reduce={reduce}>
+                  <img src={FAMILIES_CLOVER.src} alt="" draggable="false" style={FAMILIES_CLOVER.box} />
+                  {FAMILIES_PADS.map((pad) => (
+                    <div key={pad.file} className="invite__pad" style={{ ...pad.box, ...pad.float }}>
+                      <div>
+                        <img src={pad.src} alt="" draggable="false" />
+                        {pad.flower && (
+                          <div className="invite__rock" style={{ ...pad.flower.box, ...pad.flower.rock }}>
+                            <img src={pad.flower.src} alt="" draggable="false" />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </PopLayer>
+                <PopLayer layer={FAMILIES_LAYERS.stones} pop={FAMILIES_POP.stones} at={at} page={1} reduce={reduce} />
+                <PopLayer layer={FAMILIES_LAYERS.feather} pop={FAMILIES_POP.feather} at={at} page={1} reduce={reduce}>
+                  <div className="invite__afloat" style={{ ...FAMILIES_LAYERS.feather.box, ...FAMILIES_FEATHER_DRIFT }}>
+                    <img src={FAMILIES_LAYERS.feather.src} alt="" draggable="false" />
+                  </div>
+                </PopLayer>
+              </div>
+              {/* the wording, as light on the water: each line rises from the water as the page
+                  arrives (simply there for reduced motion) */}
+              <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
+                {FAMILIES_TEXT.map((line, i) =>
+                  reduce ? (
+                    <img key={line.file} src={line.src} alt="" draggable="false" style={line.box} />
+                  ) : (
+                    <motion.img
+                      key={line.file}
+                      src={line.src}
+                      alt=""
+                      draggable="false"
+                      style={{ ...line.box, transformOrigin: '50% 100%' }}
+                      initial={RISE_FROM}
+                      animate={familiesShown ? RISE_TO : RISE_FROM}
+                      transition={familiesShown ? { ...RISE, delay: RISE_DELAY + i * RISE_STAGGER } : { duration: 0 }}
+                    />
+                  ),
+                )}
+                {/* a gold shimmer sweeping across "Circle of Promises" once the wording has risen */}
+                {!reduce &&
+                  familiesShown &&
+                  [
+                    ['invite__shine invite__shine--glow', SHINE_GLOW_MASK],
+                    ['invite__shine', SHINE_MASK],
+                  ].map(([className, mask]) => (
+                    <motion.div
+                      key={className}
+                      className={className}
+                      style={{ ...SHINE_BOX, ...mask }}
+                      initial={SHINE_FROM}
+                      animate={SHINE_TO}
+                      transition={SHINE}
+                    />
+                  ))}
+              </div>
+              {/* petals coming down onto the pond, each with a ring where it lands */}
+              {!reduce && <PondPetals className="invite__petals" active={lotusInView} onLand={landPetal} />}
+            </motion.div>
+          </div>
+          <motion.div className="invite__shade" style={{ opacity: lotus.shade }} aria-hidden="true" />
+        </Unchanged>
       </section>
 
       <section
@@ -1372,37 +1426,39 @@ export default function Invitation({ onSettled }) {
         role="img"
         aria-label="Wedding Festivities. Mehendi: 9 February 2027, 6:00 PM onwards. Haldi: 10 February 2027, 6:00 AM onwards. Pellikoduku Pellikuthuru: 10 February 2027, 11:30 AM onwards. Wedding: 11 February 2027, 9:18 AM onwards."
       >
-        <div className="invite__depth">
-          <PageFill src={festivitiesUrl} />
-          <motion.div className="invite__frame" style={{ scale: festivities.scale, opacity: festivities.opacity }}>
-            <img className="invite__art" src={festivitiesBackdropUrl} alt="" draggable="false" />
-            {/* the wording on the sky and the events' pictures beside it, unveiled piece by piece as
-                the page arrives; a few stars twinkling in the open sky while the page can be seen
-                (none for reduced motion) */}
-            <div
-              className={`invite__layer invite__lettering${festivitiesInView && !reduce ? ' invite__lettering--live' : ''}`}
-              aria-hidden="true"
-            >
-              {!reduce && FESTIVITIES_STARS.map((star) => <span key={star.left + star.top} className="invite__star" style={star} />)}
-              {FESTIVITIES_TEXT.map((piece, i) => unveiled(festivitiesShown, piece, FESTIVITIES_UNVEIL[i]))}
-              {FESTIVITIES_ICONS.map(festivitiesIcon)}
-            </div>
-            {/* back to front: the pillar and its steps, the pond, the lotus on the ledge, Krishna,
-                the swan, the lotus on the water, Radha and the flowers out of focus nearest us,
-                each coming and going at its own speed like the layers of a pop-up book */}
-            <div
-              className={`invite__layer invite__scene${festivitiesInView && !reduce ? ' invite__scene--live' : ''}`}
-              aria-hidden="true"
-            >
-              {FESTIVITIES_LAYERS.map((layer) => (
-                <PopLayer key={layer.name} layer={layer} pop={FESTIVITIES_POP[layer.name]} at={at} page={2} reduce={reduce}>
-                  {!reduce && festivitiesFloating(layer)}
-                </PopLayer>
-              ))}
-            </div>
-          </motion.div>
-        </div>
-        <motion.div className="invite__shade" style={{ opacity: festivities.shade }} aria-hidden="true" />
+        <Unchanged when={built > 2} unless={[reduce, festivitiesInView, festivitiesShown]}>
+          <div className="invite__depth">
+            <PageFill src={festivitiesUrl} />
+            <motion.div className="invite__frame" style={{ scale: festivities.scale, opacity: festivities.opacity }}>
+              <img className="invite__art" src={festivitiesBackdropUrl} alt="" draggable="false" />
+              {/* the wording on the sky and the events' pictures beside it, unveiled piece by piece as
+                  the page arrives; a few stars twinkling in the open sky while the page can be seen
+                  (none for reduced motion) */}
+              <div
+                className={`invite__layer invite__lettering${festivitiesInView && !reduce ? ' invite__lettering--live' : ''}`}
+                aria-hidden="true"
+              >
+                {!reduce && FESTIVITIES_STARS.map((star) => <span key={star.left + star.top} className="invite__star" style={star} />)}
+                {FESTIVITIES_TEXT.map((piece, i) => unveiled(festivitiesShown, piece, FESTIVITIES_UNVEIL[i]))}
+                {FESTIVITIES_ICONS.map(festivitiesIcon)}
+              </div>
+              {/* back to front: the pillar and its steps, the pond, the lotus on the ledge, Krishna,
+                  the swan, the lotus on the water, Radha and the flowers out of focus nearest us,
+                  each coming and going at its own speed like the layers of a pop-up book */}
+              <div
+                className={`invite__layer invite__scene${festivitiesInView && !reduce ? ' invite__scene--live' : ''}`}
+                aria-hidden="true"
+              >
+                {FESTIVITIES_LAYERS.map((layer) => (
+                  <PopLayer key={layer.name} layer={layer} pop={FESTIVITIES_POP[layer.name]} at={at} page={2} reduce={reduce}>
+                    {!reduce && festivitiesFloating(layer)}
+                  </PopLayer>
+                ))}
+              </div>
+            </motion.div>
+          </div>
+          <motion.div className="invite__shade" style={{ opacity: festivities.shade }} aria-hidden="true" />
+        </Unchanged>
       </section>
 
       <section
@@ -1410,68 +1466,70 @@ export default function Invitation({ onSettled }) {
         role="img"
         aria-label="The Wedding Ceremony. We request the honour of your gracious presence as we tie the knot. Thursday, 11 February 2027, 9:18 AM."
       >
-        <div className="invite__depth">
-          <PageFill src={ceremonyUrl} />
-          <motion.div className="invite__frame" style={{ scale: ceremony.scale, opacity: ceremony.opacity }}>
-            <img className="invite__art" src={ceremonyBackdropUrl} alt="" draggable="false" />
-            {/* the wording, as light on the backdrop, unveiled piece by piece as the page arrives
-                (simply there for reduced motion) */}
-            <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
-              {CEREMONY_TEXT.map((piece, i) => {
-                const unveil = CEREMONY_REVEAL[i]
-                return reduce ? (
-                  <img key={piece.file} src={piece.src} alt="" draggable="false" style={piece.box} />
-                ) : (
-                  <motion.img
-                    key={piece.file}
-                    className={unveil.sweep ? 'invite__sweep' : undefined}
-                    src={piece.src}
-                    alt=""
-                    draggable="false"
-                    style={{ ...piece.box, transformOrigin: unveil.origin ?? '50% 50%' }}
-                    initial={unveil.from}
-                    animate={ceremonyShown ? unveil.to : unveil.from}
-                    transition={ceremonyShown ? unveil.transition : { duration: 0 }}
-                  />
-                )
-              })}
-            </div>
-            {/* the arch, the water, the lotus and the couple, back to front, each coming and
-                going at its own speed like the layers of a pop-up book */}
-            <div
-              className={`invite__layer invite__scene${ceremonyInView && !reduce ? ' invite__scene--live' : ''}`}
-              aria-hidden="true"
-            >
-              {CEREMONY_LAYERS.map((layer) => (
-                <PopLayer key={layer.name} layer={layer} at={at} page={3} reduce={reduce}>
-                  {/* the lotus, flower by flower, floating on the water while the page can be
-                      seen; still for reduced motion */}
-                  {layer.name === 'lotus' &&
-                    CEREMONY_LOTUS.map((piece) => (
-                      <div key={piece.file} className="invite__float" style={{ ...piece.box, ...piece.float }}>
-                        <img src={piece.src} alt="" draggable="false" />
-                      </div>
-                    ))}
-                </PopLayer>
-              ))}
-            </div>
-            {/* the warm light along the arch's rim slowly brightening and dimming, like lamplight,
-                while the page can be seen (none for reduced motion) */}
-            {!reduce && (
+        <Unchanged when={built > 3} unless={[reduce, ceremonyInView, ceremonyShown]}>
+          <div className="invite__depth">
+            <PageFill src={ceremonyUrl} />
+            <motion.div className="invite__frame" style={{ scale: ceremony.scale, opacity: ceremony.opacity }}>
+              <img className="invite__art" src={ceremonyBackdropUrl} alt="" draggable="false" />
+              {/* the wording, as light on the backdrop, unveiled piece by piece as the page arrives
+                  (simply there for reduced motion) */}
+              <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
+                {CEREMONY_TEXT.map((piece, i) => {
+                  const unveil = CEREMONY_REVEAL[i]
+                  return reduce ? (
+                    <img key={piece.file} src={piece.src} alt="" draggable="false" style={piece.box} />
+                  ) : (
+                    <motion.img
+                      key={piece.file}
+                      className={unveil.sweep ? 'invite__sweep' : undefined}
+                      src={piece.src}
+                      alt=""
+                      draggable="false"
+                      style={{ ...piece.box, transformOrigin: unveil.origin ?? '50% 50%' }}
+                      initial={unveil.from}
+                      animate={ceremonyShown ? unveil.to : unveil.from}
+                      transition={ceremonyShown ? unveil.transition : { duration: 0 }}
+                    />
+                  )
+                })}
+              </div>
+              {/* the arch, the water, the lotus and the couple, back to front, each coming and
+                  going at its own speed like the layers of a pop-up book */}
               <div
-                className={`invite__layer invite__scene invite__scene--light${ceremonyInView ? ' invite__scene--live' : ''}`}
+                className={`invite__layer invite__scene${ceremonyInView && !reduce ? ' invite__scene--live' : ''}`}
                 aria-hidden="true"
               >
-                <PopLayer layer={CEREMONY_GLOW} at={at} page={3} reduce={reduce}>
-                  <img className="invite__lamplight" src={CEREMONY_GLOW.src} alt="" draggable="false" style={CEREMONY_GLOW.box} />
-                </PopLayer>
+                {CEREMONY_LAYERS.map((layer) => (
+                  <PopLayer key={layer.name} layer={layer} at={at} page={3} reduce={reduce}>
+                    {/* the lotus, flower by flower, floating on the water while the page can be
+                        seen; still for reduced motion */}
+                    {layer.name === 'lotus' &&
+                      CEREMONY_LOTUS.map((piece) => (
+                        <div key={piece.file} className="invite__float" style={{ ...piece.box, ...piece.float }}>
+                          <img src={piece.src} alt="" draggable="false" />
+                        </div>
+                      ))}
+                  </PopLayer>
+                ))}
               </div>
-            )}
-            {/* tiny specks of golden light rising through the arch around the couple */}
-            {!reduce && <RisingSparkles className="invite__petals invite__sparkles" active={ceremonyInView} />}
-          </motion.div>
-        </div>
-        <motion.div className="invite__shade" style={{ opacity: ceremony.shade }} aria-hidden="true" />
+              {/* the warm light along the arch's rim slowly brightening and dimming, like lamplight,
+                  while the page can be seen (none for reduced motion) */}
+              {!reduce && (
+                <div
+                  className={`invite__layer invite__scene invite__scene--light${ceremonyInView ? ' invite__scene--live' : ''}`}
+                  aria-hidden="true"
+                >
+                  <PopLayer layer={CEREMONY_GLOW} at={at} page={3} reduce={reduce}>
+                    <img className="invite__lamplight" src={CEREMONY_GLOW.src} alt="" draggable="false" style={CEREMONY_GLOW.box} />
+                  </PopLayer>
+                </div>
+              )}
+              {/* tiny specks of golden light rising through the arch around the couple */}
+              {!reduce && <RisingSparkles className="invite__petals invite__sparkles" active={ceremonyInView} />}
+            </motion.div>
+          </div>
+          <motion.div className="invite__shade" style={{ opacity: ceremony.shade }} aria-hidden="true" />
+        </Unchanged>
       </section>
 
       <section
@@ -1479,93 +1537,96 @@ export default function Invitation({ onSettled }) {
         role="group"
         aria-label="Venue and Location. The Bliss at Aubrey, Aubrey, Texas, USA. Scan or tap the QR code for the location."
       >
-        <PageFill src={venueUrl} />
-        <motion.div className="invite__frame" style={{ scale: venue.scale, opacity: venue.opacity }}>
-          <img className="invite__art" src={venueBackdropUrl} alt="" draggable="false" />
-          {/* the wording on the sky, unveiled piece by piece as the page arrives: the QR code as
-              it is, the rest as light */}
-          <div className="invite__layer invite__lettering" aria-hidden="true">
-            {venueUnveiled(VENUE_CODE, VENUE_CODE_UNVEIL)}
-            {!reduce &&
-              venueShown &&
-              VENUE_SHINE.map(({ className, mask }) => (
-                <motion.div
-                  key={className}
-                  className={className}
-                  style={{ ...VENUE_CODE.box, ...mask }}
-                  initial={VENUE_SHINE_FROM}
-                  animate={VENUE_SHINE_TO}
-                  transition={VENUE_SHINE_TIMING}
-                />
-              ))}
-          </div>
-          <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
-            {VENUE_TEXT.map((piece, i) => venueUnveiled(piece, VENUE_REVEAL[i]))}
-          </div>
-          {/* the garden, the pond, the pavilion, the birds, the lotus, the arch and the emblem,
-              back to front, each coming at its own speed like the layers of a pop-up book (the
-              emblem goes with the wording) */}
-          <div
-            className={`invite__layer invite__scene${venueInView && !reduce ? ' invite__scene--live' : ''}`}
-            aria-hidden="true"
-          >
-            {VENUE_LAYERS.map((layer) =>
-              VENUE_POP[layer.name] ? (
-                <PopLayer key={layer.name} layer={layer} pop={VENUE_POP[layer.name]} at={at} page={4} reduce={reduce}>
-                  {!reduce && venueMoving(layer)}
-                </PopLayer>
-              ) : (
-                <div key={layer.name} className="invite__scene-plane">
-                  {layer.name === 'emblem' ? (
-                    venueUnveiled(layer, VENUE_EMBLEM_UNVEIL, 'invite__scene-emblem')
-                  ) : (
-                    <img className={`invite__scene-${layer.name}`} src={layer.src} alt="" draggable="false" style={layer.box} />
-                  )}
+        <Unchanged when={built > 4} unless={[reduce, venueInView, venueShown, venueSettled, furthest >= 3]}>
+          <PageFill src={venueUrl} />
+          <motion.div className="invite__frame" style={{ scale: venue.scale, opacity: venue.opacity }}>
+            <img className="invite__art" src={venueBackdropUrl} alt="" draggable="false" />
+            {/* the wording on the sky, unveiled piece by piece as the page arrives: the QR code as
+                it is, the rest as light */}
+            <div className="invite__layer invite__lettering" aria-hidden="true">
+              {venueUnveiled(VENUE_CODE, VENUE_CODE_UNVEIL)}
+              {!reduce &&
+                venueShown &&
+                VENUE_SHINE.map(({ className, mask }) => (
+                  <motion.div
+                    key={className}
+                    className={className}
+                    style={{ ...VENUE_CODE.box, ...mask }}
+                    initial={VENUE_SHINE_FROM}
+                    animate={VENUE_SHINE_TO}
+                    transition={VENUE_SHINE_TIMING}
+                  />
+                ))}
+            </div>
+            <div className="invite__layer invite__lettering invite__lettering--light" aria-hidden="true">
+              {VENUE_TEXT.map((piece, i) => venueUnveiled(piece, VENUE_REVEAL[i]))}
+            </div>
+            {/* the garden, the pond, the pavilion, the birds, the lotus, the arch and the emblem,
+                back to front, each coming at its own speed like the layers of a pop-up book (the
+                emblem goes with the wording) */}
+            <div
+              className={`invite__layer invite__scene${venueInView && !reduce ? ' invite__scene--live' : ''}`}
+              aria-hidden="true"
+            >
+              {VENUE_LAYERS.map((layer) =>
+                VENUE_POP[layer.name] ? (
+                  <PopLayer key={layer.name} layer={layer} pop={VENUE_POP[layer.name]} at={at} page={4} reduce={reduce}>
+                    {!reduce && venueMoving(layer)}
+                  </PopLayer>
+                ) : (
+                  <div key={layer.name} className="invite__scene-plane">
+                    {layer.name === 'emblem' ? (
+                      venueUnveiled(layer, VENUE_EMBLEM_UNVEIL, 'invite__scene-emblem')
+                    ) : (
+                      <img className={`invite__scene-${layer.name}`} src={layer.src} alt="" draggable="false" style={layer.box} />
+                    )}
+                  </div>
+                ),
+              )}
+              {/* the wisteria and blossoms swaying in the breeze, once the page has settled (the
+                  arch and the pavilion are still while it does: it fades in after them, and goes
+                  as soon as the page moves); none for reduced motion */}
+              {!reduce && (
+                <div className={`invite__scene-plane invite__breeze${venueSettled ? ' invite__breeze--on' : ''}`}>
+                  <LivingPicture
+                    className="invite__living invite__falls"
+                    style={VENUE_BREEZE.box}
+                    src={VENUE_BREEZE.src}
+                    mapSrc={venueBreezeMapUrl}
+                    fragment={NIGHT_BREEZE}
+                    warm={furthest >= 3}
+                    active={venueSettled}
+                    wind={wind}
+                  />
                 </div>
-              ),
-            )}
-            {/* the wisteria and blossoms swaying in the breeze, once the page has settled (the
-                arch and the pavilion are still while it does: it fades in after them, and goes
-                as soon as the page moves); none for reduced motion */}
+              )}
+            </div>
+            {/* a few wisteria petals drifting down over it all; none for reduced motion */}
             {!reduce && (
-              <div className={`invite__scene-plane invite__breeze${venueSettled ? ' invite__breeze--on' : ''}`}>
-                <LivingPicture
-                  className="invite__living invite__falls"
-                  style={VENUE_BREEZE.box}
-                  src={VENUE_BREEZE.src}
-                  mapSrc={venueBreezeMapUrl}
-                  fragment={NIGHT_BREEZE}
-                  active={venueSettled}
-                  wind={wind}
-                />
-              </div>
+              <PetalFall
+                className="invite__petals"
+                active={venueInView}
+                count={14}
+                breeze={8}
+                palette={WISTERIA}
+                scale={0.85}
+                from={VENUE_PETALS_FROM}
+              />
             )}
-          </div>
-          {/* a few wisteria petals drifting down over it all; none for reduced motion */}
-          {!reduce && (
-            <PetalFall
-              className="invite__petals"
-              active={venueInView}
-              count={14}
-              breeze={8}
-              palette={WISTERIA}
-              scale={0.85}
-              from={VENUE_PETALS_FROM}
-            />
-          )}
-          {/* the QR code (or its caption), tapped: the venue's place on the map, where the code leads */}
-          <div className="invite__layer invite__links">
-            <a
-              className="invite__map"
-              href={VENUE_MAP_LINK}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={VENUE_LINK_BOX}
-              aria-label="Open The Bliss at Aubrey in Google Maps"
-            />
-          </div>
-        </motion.div>
-        <motion.div className="invite__shade" style={{ opacity: venue.shade }} aria-hidden="true" />
+            {/* the QR code (or its caption), tapped: the venue's place on the map, where the code leads */}
+            <div className="invite__layer invite__links">
+              <a
+                className="invite__map"
+                href={VENUE_MAP_LINK}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={VENUE_LINK_BOX}
+                aria-label="Open The Bliss at Aubrey in Google Maps"
+              />
+            </div>
+          </motion.div>
+          <motion.div className="invite__shade" style={{ opacity: venue.shade }} aria-hidden="true" />
+        </Unchanged>
       </section>
 
       <section
@@ -1573,106 +1634,111 @@ export default function Invitation({ onSettled }) {
         role="group"
         aria-label="Kindly reply. RSVP. Please let us know if you will be joining our celebration."
       >
-        <PageFill src={lakesideUrl} />
-        <motion.div className="invite__frame" style={{ scale: lakeside.scale, opacity: lakeside.opacity }}>
-          <img className="invite__art" src={lakesideBackdropUrl} alt="" draggable="false" />
-          {/* the RSVP, lettered as the card's other pages are, painted on the sky, unveiled piece
-              by piece as the page arrives */}
-          <div className="invite__layer invite__lettering" aria-hidden="true">
-            {LAKESIDE_TEXT.map((piece, i) => unveiled(lakesideShown, piece, LAKESIDE_REVEAL[i]))}
-          </div>
-          {/* back to front over the sky: the lake with the palace, the terrace, the sun behind the
-              leaves and the flowers, each coming at its own speed like the layers of a pop-up book */}
-          <div
-            className={`invite__layer invite__scene${lakesideInView && !reduce ? ' invite__scene--live' : ''}`}
-            aria-hidden="true"
-          >
-            {LAKESIDE_BELOW.map((layer) =>
-              LAKESIDE_POP[layer.name] ? (
-                <PopLayer key={layer.name} layer={layer} pop={LAKESIDE_POP[layer.name]} at={at} page={5} reduce={reduce} />
-              ) : (
-                <div key={layer.name} className="invite__scene-plane">
-                  <img className={`invite__scene-${layer.name}`} src={layer.src} alt="" draggable="false" style={layer.box} />
+        <Unchanged when={built > 5} unless={[reduce, lakesideInView, lakesideShown, lakesideSettled, furthest >= 4]}>
+          <PageFill src={lakesideUrl} />
+          <motion.div className="invite__frame" style={{ scale: lakeside.scale, opacity: lakeside.opacity }}>
+            <img className="invite__art" src={lakesideBackdropUrl} alt="" draggable="false" />
+            {/* the RSVP, lettered as the card's other pages are, painted on the sky, unveiled piece
+                by piece as the page arrives */}
+            <div className="invite__layer invite__lettering" aria-hidden="true">
+              {LAKESIDE_TEXT.map((piece, i) => unveiled(lakesideShown, piece, LAKESIDE_REVEAL[i]))}
+            </div>
+            {/* back to front over the sky: the lake with the palace, the terrace, the sun behind the
+                leaves and the flowers, each coming at its own speed like the layers of a pop-up book */}
+            <div
+              className={`invite__layer invite__scene${lakesideInView && !reduce ? ' invite__scene--live' : ''}`}
+              aria-hidden="true"
+            >
+              {LAKESIDE_BELOW.map((layer) =>
+                LAKESIDE_POP[layer.name] ? (
+                  <PopLayer key={layer.name} layer={layer} pop={LAKESIDE_POP[layer.name]} at={at} page={5} reduce={reduce} />
+                ) : (
+                  <div key={layer.name} className="invite__scene-plane">
+                    <img className={`invite__scene-${layer.name}`} src={layer.src} alt="" draggable="false" style={layer.box} />
+                  </div>
+                ),
+              )}
+              {/* once the page has settled: the lake rippling, the sun's path on it glinting, the
+                  flowers swaying in the breeze and the lotus bobbing in the golden bowl (gone as soon
+                  as the page moves); none for reduced motion */}
+              {!reduce && (
+                <div className={`invite__scene-plane invite__breeze${lakesideSettled ? ' invite__breeze--on' : ''}`}>
+                  <LivingPicture
+                    className="invite__living invite__falls"
+                    style={LAKESIDE_LIVING.box}
+                    src={LAKESIDE_LIVING.src}
+                    mapSrc={lakesideLivingMapUrl}
+                    fragment={NIGHT_BREEZE}
+                    warm={furthest >= 4}
+                    active={lakesideSettled}
+                    wind={wind}
+                  />
                 </div>
-              ),
-            )}
-            {/* once the page has settled: the lake rippling, the sun's path on it glinting, the
-                flowers swaying in the breeze and the lotus bobbing in the golden bowl (gone as soon
-                as the page moves); none for reduced motion */}
-            {!reduce && (
-              <div className={`invite__scene-plane invite__breeze${lakesideSettled ? ' invite__breeze--on' : ''}`}>
-                <LivingPicture
-                  className="invite__living invite__falls"
-                  style={LAKESIDE_LIVING.box}
-                  src={LAKESIDE_LIVING.src}
-                  mapSrc={lakesideLivingMapUrl}
-                  fragment={NIGHT_BREEZE}
-                  active={lakesideSettled}
-                  wind={wind}
+              )}
+              {/* the sun's glow over it all, breathing, its rays drifting slowly */}
+              <div className="invite__scene-plane">
+                <img
+                  className="invite__scene-glow"
+                  src={LAKESIDE_GLOW.src}
+                  alt=""
+                  draggable="false"
+                  style={{ ...LAKESIDE_GLOW.box, transformOrigin: LAKESIDE_SUN_ORIGIN }}
                 />
               </div>
-            )}
-            {/* the sun's glow over it all, breathing, its rays drifting slowly */}
-            <div className="invite__scene-plane">
-              <img
-                className="invite__scene-glow"
-                src={LAKESIDE_GLOW.src}
-                alt=""
-                draggable="false"
-                style={{ ...LAKESIDE_GLOW.box, transformOrigin: LAKESIDE_SUN_ORIGIN }}
-              />
             </div>
-          </div>
-          {/* a few petals drifting down over it all; none for reduced motion */}
-          {!reduce && (
-            <PetalFall
-              className="invite__petals"
-              active={lakesideInView}
-              count={12}
-              breeze={10}
-              scale={0.85}
-              from={LAKESIDE_PETALS_FROM}
-            />
-          )}
-          {/* "RSVP NOW", over it all: coming up last as the page arrives, a glint of gold crossing
-              it every few seconds, pressing in a little when tapped */}
-          <div className="invite__layer invite__links">
-            <motion.a
-              className="invite__rsvp"
-              href={LAKESIDE_RSVP_LINK || undefined}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={LAKESIDE_LINK_BOX}
-              aria-label="RSVP now"
-              initial={reduce ? false : LAKESIDE_BUTTON_UNVEIL.from}
-              animate={reduce || lakesideShown ? LAKESIDE_BUTTON_UNVEIL.to : LAKESIDE_BUTTON_UNVEIL.from}
-              transition={lakesideShown ? LAKESIDE_BUTTON_UNVEIL.transition : { duration: 0 }}
-            >
-              <span className="invite__rsvp-face">
-                <img src={LAKESIDE_BUTTON.src} alt="" draggable="false" style={LAKESIDE_BUTTON_ART} />
-                {!reduce &&
-                  lakesideShown &&
-                  LAKESIDE_SHINE.map(({ className, mask }) => (
-                    <motion.span
-                      key={className}
-                      className={className}
-                      style={{ ...LAKESIDE_BUTTON_ART, ...mask }}
-                      initial={VENUE_SHINE_FROM}
-                      animate={VENUE_SHINE_TO}
-                      transition={LAKESIDE_SHINE_TIMING}
-                    />
-                  ))}
-              </span>
-            </motion.a>
-          </div>
-        </motion.div>
+            {/* a few petals drifting down over it all; none for reduced motion */}
+            {!reduce && (
+              <PetalFall
+                className="invite__petals"
+                active={lakesideInView}
+                count={12}
+                breeze={10}
+                scale={0.85}
+                from={LAKESIDE_PETALS_FROM}
+              />
+            )}
+            {/* "RSVP NOW", over it all: coming up last as the page arrives, a glint of gold crossing
+                it every few seconds, pressing in a little when tapped */}
+            <div className="invite__layer invite__links">
+              <motion.a
+                className="invite__rsvp"
+                href={LAKESIDE_RSVP_LINK || undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={LAKESIDE_LINK_BOX}
+                aria-label="RSVP now"
+                initial={reduce ? false : LAKESIDE_BUTTON_UNVEIL.from}
+                animate={reduce || lakesideShown ? LAKESIDE_BUTTON_UNVEIL.to : LAKESIDE_BUTTON_UNVEIL.from}
+                transition={lakesideShown ? LAKESIDE_BUTTON_UNVEIL.transition : { duration: 0 }}
+              >
+                <span className="invite__rsvp-face">
+                  <img src={LAKESIDE_BUTTON.src} alt="" draggable="false" style={LAKESIDE_BUTTON_ART} />
+                  {!reduce &&
+                    lakesideShown &&
+                    LAKESIDE_SHINE.map(({ className, mask }) => (
+                      <motion.span
+                        key={className}
+                        className={className}
+                        style={{ ...LAKESIDE_BUTTON_ART, ...mask }}
+                        initial={VENUE_SHINE_FROM}
+                        animate={VENUE_SHINE_TO}
+                        transition={LAKESIDE_SHINE_TIMING}
+                      />
+                    ))}
+                </span>
+              </motion.a>
+            </div>
+          </motion.div>
+        </Unchanged>
       </section>
 
       {/* where a swipe comes to rest: the top of each page (the pages themselves are pinned, so
           they cannot mark it) */}
-      {PAGE_STOPS.map((i) => (
-        <div key={i} className="invite__stop" style={{ top: `${i * 100}cqh` }} aria-hidden="true" />
-      ))}
+      <Unchanged unless={[]}>
+        {PAGE_STOPS.map((i) => (
+          <div key={i} className="invite__stop" style={{ top: `${i * 100}cqh` }} aria-hidden="true" />
+        ))}
+      </Unchanged>
     </div>
   )
 }

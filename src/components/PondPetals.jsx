@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { trackSize } from './trackSize'
 import { COLORS, petalSprite } from './PetalFall.jsx'
 
 // Petals coming down onto the lotus pond, seen from above: each one drifts down on the breeze,
@@ -83,6 +84,9 @@ function shadowSprite() {
 export default function PondPetals({ active, onLand, className }) {
   const canvasRef = useRef(null)
   const stateRef = useRef(null)
+  // its size on the page, kept up to date (so drawing a frame never has to measure the page)
+  const sizeRef = useRef(null)
+  useEffect(() => trackSize(canvasRef.current, sizeRef), [])
   const onLandRef = useRef(onLand)
 
   useEffect(() => {
@@ -107,8 +111,7 @@ export default function PondPetals({ active, onLand, className }) {
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const w = canvas.clientWidth
-      const h = canvas.clientHeight
+      const { width: w, height: h } = sizeRef.current
       if (w !== st.w || h !== st.h || dpr !== st.dpr) {
         st.w = w
         st.h = h

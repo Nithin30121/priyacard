@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { trackSize } from './trackSize'
 
 // Soft pink petals drifting down: each sways from side to side, turns and tumbles as it falls
 // (its width shrinking and growing as it flips over), carried a little to one side by the breeze.
@@ -107,6 +108,9 @@ export default function PetalFall({
 }) {
   const canvasRef = useRef(null)
   const stateRef = useRef(null)
+  // its size on the page, kept up to date (so drawing a frame never has to measure the page)
+  const sizeRef = useRef(null)
+  useEffect(() => trackSize(canvasRef.current, sizeRef), [])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -135,8 +139,7 @@ export default function PetalFall({
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const w = canvas.clientWidth
-      const h = canvas.clientHeight
+      const { width: w, height: h } = sizeRef.current
       if (w !== st.w || h !== st.h || dpr !== st.dpr) {
         st.w = w
         st.h = h

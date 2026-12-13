@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { trackSize } from './trackSize'
 
 // Tiny specks of golden light drifting up through the ceremony page's arch, around the couple:
 // each one rises slowly from low in the picture, swaying a little, twinkling as it goes, and
@@ -69,6 +70,9 @@ const smooth = (a, b, x) => {
 export default function RisingSparkles({ active, className, config = CEREMONY }) {
   const canvasRef = useRef(null)
   const stateRef = useRef(null)
+  // its size on the page, kept up to date (so drawing a frame never has to measure the page)
+  const sizeRef = useRef(null)
+  useEffect(() => trackSize(canvasRef.current, sizeRef), [])
 
   useEffect(() => {
     const ctx = canvasRef.current.getContext('2d')
@@ -89,8 +93,7 @@ export default function RisingSparkles({ active, className, config = CEREMONY })
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const w = canvas.clientWidth
-      const h = canvas.clientHeight
+      const { width: w, height: h } = sizeRef.current
       if (w !== st.w || h !== st.h || dpr !== st.dpr) {
         st.w = w
         st.h = h
