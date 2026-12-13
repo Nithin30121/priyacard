@@ -150,8 +150,18 @@ body {
   background: radial-gradient(closest-side, rgba(96, 40, 132, 0.26), rgba(96, 40, 132, 0.1) 60%, transparent);
 }
 
+/* Each line's box has room to spare all round. The names' flourishes rise past their line (the
+   V's swash by about 0.08em), and the soft shadow spreads some 25px past the letters. Some
+   browsers (on phones, for one) draw a fading line only inside its own box, so without this
+   room they cut off the top of the V and square off the shadow. Equal negative margins take the
+   room back out, so every line sits exactly where it would without it; a line's own spacing
+   goes in --space-above and --space-below. */
 .greeting > span {
+  --room: 32px;
   display: block;
+  padding: var(--room);
+  margin: calc(var(--space-above, 0px) - var(--room)) calc(-1 * var(--room))
+    calc(var(--space-below, 0px) - var(--room));
 }
 
 .greeting__lead {
@@ -159,7 +169,7 @@ body {
   font-weight: 500;
   font-size: clamp(18px, 5.6cqw, 25px);
   letter-spacing: 0.06em;
-  margin-bottom: 0.35em;
+  --space-below: 0.35em;
 }
 
 .greeting__name {
@@ -175,7 +185,8 @@ body {
   font-weight: 500;
   font-size: clamp(17px, 5.2cqw, 23px);
   letter-spacing: 0.12em;
-  margin: -0.15em 0 -0.05em;
+  --space-above: -0.15em;
+  --space-below: -0.05em;
 }
 
 .hint {

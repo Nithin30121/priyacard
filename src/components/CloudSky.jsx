@@ -40,7 +40,14 @@ const GREETING = {
 }
 const GREETING_LINE = {
   hidden: { opacity: 0, y: 12, filter: 'blur(6px)' },
-  shown: { opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 1.5, ease: [0.22, 0.6, 0.3, 1] } },
+  shown: {
+    opacity: 1,
+    y: 0,
+    filter: 'blur(0px)',
+    transition: { duration: 1.5, ease: [0.22, 0.6, 0.3, 1] },
+    // once a line is in focus, take the blur off altogether, so the line is drawn as plain text
+    transitionEnd: { filter: 'none' },
+  },
 }
 const GREETING_LINE_SOFT = {
   hidden: { opacity: 0 },
