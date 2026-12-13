@@ -47,6 +47,9 @@ const GREETING_LINE_SOFT = {
   shown: { opacity: 1, transition: { duration: 1.2, ease: 'easeOut' } },
 }
 const GREETING_TEXT = 'With hearts full of love, Priyanka and Vamshi'
+// The names are all in about 3.6 seconds after the greeting begins (1.1 + 3 × 0.32 + 1.5); should
+// their animation never report that it has finished, taps are let through at the latest by now.
+const NAMES_AT_LATEST = 7000
 
 const MAX_DPR = 2
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
@@ -112,6 +115,17 @@ export default function CloudSky({ onArrive }) {
       clearTimeout(timer)
     }
   }, [])
+
+  // Taps, clicks and Enter do nothing until the names have appeared (the last of them has come
+  // into focus), so the greeting is always read before the journey can begin.
+  const [namesShown, setNamesShown] = useState(false)
+  const greetingOn = mode !== 'loading' && fontReady
+  useEffect(() => {
+    if (!greetingOn) return undefined
+    // only a safety net, should the names' animation never report that it has finished
+    const timer = setTimeout(() => setNamesShown(true), NAMES_AT_LATEST)
+    return () => clearTimeout(timer)
+  }, [greetingOn])
 
   // ---- WebGL render loop
   useEffect(() => {
@@ -336,6 +350,7 @@ export default function CloudSky({ onArrive }) {
   const onKeyDown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault()
+      if (!namesShown) return
       const r = hostRef.current.getBoundingClientRect()
       launch(r.left + r.width / 2, r.top + r.height * 0.42)
     }
@@ -365,10 +380,12 @@ export default function CloudSky({ onArrive }) {
       className="sky-canvas"
       data-mode={mode}
       data-zoomed={launched}
+      data-ready={namesShown}
       role="button"
       tabIndex={0}
       aria-label={`${GREETING_TEXT}. Fly through the clouds to the wedding invitation`}
-      onClick={(e) => launch(e.clientX, e.clientY)}
+      aria-disabled={!namesShown}
+      onClick={(e) => namesShown && launch(e.clientX, e.clientY)}
       onKeyDown={onKeyDown}
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
@@ -402,7 +419,7 @@ export default function CloudSky({ onArrive }) {
       </AnimatePresence>
 
       <AnimatePresence>
-        {!launched && mode !== 'loading' && fontReady && (
+        {!launched && greetingOn && (
           <motion.div
             key="greeting"
             className="greeting"
@@ -417,8 +434,14 @@ export default function CloudSky({ onArrive }) {
               ['greeting__name', 'Priyanka'],
               ['greeting__and', 'and'],
               ['greeting__name', 'Vamshi'],
-            ].map(([cls, text]) => (
-              <motion.span key={text} className={cls} variants={reduce ? GREETING_LINE_SOFT : GREETING_LINE}>
+            ].map(([cls, text], i, lines) => (
+              <motion.span
+                key={text}
+                className={cls}
+                variants={reduce ? GREETING_LINE_SOFT : GREETING_LINE}
+                // the last name in focus: from now on a tap anywhere starts the journey
+                onAnimationComplete={i === lines.length - 1 ? () => setNamesShown(true) : undefined}
+              >
                 {text}
               </motion.span>
             ))}
@@ -426,13 +449,14 @@ export default function CloudSky({ onArrive }) {
         )}
       </AnimatePresence>
 
+      {/* the cue to tap, only once tapping works */}
       <AnimatePresence>
-        {!launched && mode !== 'loading' && (
+        {!launched && namesShown && (
           <motion.div
             key="start"
             className="hint"
             initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0, transition: { delay: 3.4, duration: 1 } }}
+            animate={{ opacity: 1, y: 0, transition: { delay: 0.15, duration: 1 } }}
             exit={{ opacity: 0, y: -6, transition: { duration: 0.25 } }}
             aria-hidden="true"
           >

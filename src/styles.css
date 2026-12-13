@@ -66,6 +66,11 @@ body {
   cursor: zoom-out;
 }
 
+/* nothing to tap yet: the names are still appearing */
+.sky-canvas[data-ready='false'] {
+  cursor: default;
+}
+
 .sky-canvas:focus-visible::after {
   content: '';
   position: absolute;
