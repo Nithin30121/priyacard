@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { FRAME_GAP } from './frameGap'
 import { trackSize } from './trackSize'
 import { COLORS, petalSprite } from './PetalFall.jsx'
 
@@ -136,6 +137,7 @@ export default function PondPetals({ active, onLand, className }) {
         last = 0
         return
       }
+      if (last && now - last < FRAME_GAP) return
       resize()
       const dt = last ? Math.min((now - last) / 1000, 0.05) : 0
       last = now

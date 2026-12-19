@@ -1,7 +1,9 @@
 :root {
   --ink: #fff7fb;
   --font: 'Cormorant Garamond', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-  color-scheme: light;
+  /* only ever as painted: never darkened by a phone's dark theme (Chrome's and Samsung Internet's
+     on Android darken pages that don't say so) */
+  color-scheme: only light;
 }
 
 *,
@@ -15,6 +17,18 @@ body,
 #root {
   margin: 0;
   height: 100%;
+}
+
+html,
+body {
+  /* a swipe down never pulls the page to reload it (as Chrome on Android would) */
+  overscroll-behavior: none;
+}
+
+html {
+  /* the lettering's sizes as set, never enlarged by the phone (as Chrome on Android may) */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -43,6 +57,7 @@ body {
 .card {
   position: relative;
   width: 100vw;
+  height: 100vh; /* (for a browser too old for the next line) */
   height: 100dvh;
 }
 
@@ -107,6 +122,11 @@ body {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* until the sky is drawn there (or if it never can be), the painting shows in its place */
+.sky-canvas:not([data-mode='gl']) .sky-gl {
+  visibility: hidden;
 }
 
 /* ---------- UI ---------- */
@@ -304,6 +324,8 @@ body {
   overflow-y: auto;
   scroll-snap-type: y mandatory;
   overscroll-behavior: contain;
+  /* swipes, but no pinch zoom (see main.jsx) */
+  touch-action: pan-x pan-y;
   scrollbar-width: none;
   outline: none;
   container-type: size;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPictureRenderer } from '../gl/createPictureRenderer'
+import { FRAME_GAP } from './frameGap'
 import { trackSize } from './trackSize'
 
 // Setting up a living picture is heavy work for a phone: its pictures decoded, uploaded to the
@@ -56,12 +57,34 @@ export default function LivingPicture({ src, mapSrc, fragment, active, warm, win
   const [wanted, setWanted] = useState(false)
   const [ready, setReady] = useState(false)
   const [drawn, setDrawn] = useState(false)
+  // how many times the browser has given its drawing back (see below)
+  const [restored, setRestored] = useState(0)
 
   useEffect(() => {
     if (warm || active) setWanted(true)
   }, [warm, active])
 
   useEffect(() => trackSize(canvasRef.current, sizeRef), [])
+
+  // A phone may take back the graphics card's memory while the card is out of sight (another app in
+  // front, as Android does): the drawing is lost, and the still picture shows on its own. Once the
+  // card is back in front the browser gives it back, and it is set up again.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const onLost = (e) => {
+      e.preventDefault() // (asks for it back)
+      rendererRef.current = null // (already gone: nothing of it to let go of)
+      setReady(false)
+      setDrawn(false)
+    }
+    const onRestored = () => setRestored((n) => n + 1)
+    canvas.addEventListener('webglcontextlost', onLost)
+    canvas.addEventListener('webglcontextrestored', onRestored)
+    return () => {
+      canvas.removeEventListener('webglcontextlost', onLost)
+      canvas.removeEventListener('webglcontextrestored', onRestored)
+    }
+  }, [])
 
   useEffect(() => {
     if (!wanted) return
@@ -119,16 +142,18 @@ export default function LivingPicture({ src, mapSrc, fragment, active, warm, win
       rendererRef.current = null
       if (controlRef) controlRef.current = null
     }
-  }, [wanted, src, mapSrc, fragment, controlRef])
+  }, [wanted, src, mapSrc, fragment, controlRef, restored])
 
   useEffect(() => {
     const renderer = rendererRef.current
     if (!ready || !active || !renderer) return
     let raf = 0
     let first = true
+    let last = 0
     const frame = (now) => {
       raf = requestAnimationFrame(frame)
-      if (document.hidden) return
+      if (document.hidden || now - last < FRAME_GAP) return
+      last = now
       renderer.resize(sizeRef.current.width, sizeRef.current.height)
       renderer.render(now / 1000, wind ? wind.get() : 0)
       if (first) {

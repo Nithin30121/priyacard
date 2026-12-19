@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { FRAME_GAP } from './frameGap'
 import { trackSize } from './trackSize'
 
 // Tiny specks of golden light drifting up through the ceremony page's arch, around the couple:
@@ -109,6 +110,7 @@ export default function RisingSparkles({ active, className, config = CEREMONY })
         last = 0
         return
       }
+      if (last && now - last < FRAME_GAP) return
       resize()
       const dt = last ? Math.min((now - last) / 1000, 0.05) : 0
       last = now

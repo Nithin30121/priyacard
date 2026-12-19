@@ -15,6 +15,8 @@ import noiseUrl from '../assets/noise.png'
 import { createSkyRenderer } from '../gl/createSkyRenderer'
 import { createCloudField } from '../gl/cloudField'
 import { OVERSIZE, ZOOM, focusForTap, viewFor } from '../gl/camera'
+import { FRAME_GAP } from './frameGap'
+import { phoneTilt } from './phoneTilt'
 
 const INTRO = { duration: 3.4, ease: [0.16, 1, 0.3, 1] }
 // Clouds emerge from the mist one by one and settle into place.
@@ -171,6 +173,7 @@ export default function CloudSky({ onArrive }) {
 
     const frame = (now) => {
       raf = requestAnimationFrame(frame)
+      if (last && now - last < FRAME_GAP) return
       const gap = last ? (now - last) / 1000 : 1 / 60
       const dt = Math.min(gap, 0.1)
       last = now
@@ -302,13 +305,14 @@ export default function CloudSky({ onArrive }) {
     })
   }, [portal])
 
-  // ---- Tilt parallax on phones that expose orientation without a permission prompt
+  // ---- Tilt parallax on phones that expose orientation without a permission prompt (Android)
   useEffect(() => {
     if (reduce) return undefined
     const onTilt = (e) => {
-      if (e.gamma == null || e.beta == null) return
-      pxRaw.set(clamp(e.gamma / 30, -1, 1))
-      pyRaw.set(clamp((e.beta - 50) / 30, -1, 1))
+      const tilt = phoneTilt(e)
+      if (!tilt) return
+      pxRaw.set(clamp(tilt.lean / 30, -1, 1))
+      pyRaw.set(clamp((tilt.tip - 50) / 30, -1, 1))
     }
     window.addEventListener('deviceorientation', onTilt)
     return () => window.removeEventListener('deviceorientation', onTilt)

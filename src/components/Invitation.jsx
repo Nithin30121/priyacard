@@ -100,6 +100,7 @@ import LivingPicture from './LivingPicture.jsx'
 import PetalFall, { WISTERIA } from './PetalFall.jsx'
 import PondPetals from './PondPetals.jsx'
 import RisingSparkles from './RisingSparkles.jsx'
+import { angleFrom, phoneTilt } from './phoneTilt'
 import { INVITATION_BREEZE, NIGHT_BREEZE, POND, WATERFALL } from '../gl/pictureShaders'
 
 // The night breeze on the festivities page: gusts that build slowly and ease away (0 calm → 1 a
@@ -993,15 +994,16 @@ export default function Invitation({ onSettled }) {
     const el = scrollRef.current
     if (reduce || !inviteInView || !el) return
     const clamp = (v) => Math.max(-1, Math.min(1, v))
-    let base = null
+    let rest = null
     // the phone's tilt, measured from how it is being held (which slowly becomes the new rest)
     const onTilt = (e) => {
-      if (e.gamma == null || e.beta == null) return
-      if (!base) base = { g: e.gamma, b: e.beta }
-      base.g += (e.gamma - base.g) * 0.01
-      base.b += (e.beta - base.b) * 0.01
-      tiltX.set(clamp((e.gamma - base.g) / 16))
-      tiltY.set(clamp((e.beta - base.b) / 16))
+      const tilt = phoneTilt(e)
+      if (!tilt) return
+      if (!rest) rest = { ...tilt }
+      rest.lean += angleFrom(tilt.lean, rest.lean) * 0.01
+      rest.tip += angleFrom(tilt.tip, rest.tip) * 0.01
+      tiltX.set(clamp(angleFrom(tilt.lean, rest.lean) / 16))
+      tiltY.set(clamp(angleFrom(tilt.tip, rest.tip) / 16))
     }
     const onPointer = (e) => {
       if (e.pointerType !== 'mouse') return

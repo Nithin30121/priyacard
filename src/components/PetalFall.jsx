@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { FRAME_GAP } from './frameGap'
 import { trackSize } from './trackSize'
 
 // Soft pink petals drifting down: each sways from side to side, turns and tumbles as it falls
@@ -156,6 +157,7 @@ export default function PetalFall({
         last = 0
         return
       }
+      if (last && now - last < FRAME_GAP) return
       resize()
       const dt = last ? Math.min((now - last) / 1000, 0.05) : 0
       last = now
